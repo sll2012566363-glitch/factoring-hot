@@ -313,6 +313,7 @@ export async function runScore() {
 
   // `scoring_method` records an attempt, not completion. Enrichment may add a
   // body after an earlier failed attempt, so `score IS NULL` is authoritative.
+  const scoreLimit = Math.min(Math.max(Number(process.env.SCORE_LIMIT) || 200, 1), 200);
   const { data: articles, error } = await supabase
     .from('articles')
     .select('id, title, content, content_html, excerpt, score, pre_filtered, source_id')
@@ -320,14 +321,38 @@ export async function runScore() {
     .eq('pre_filtered', true)
     .or('status.is.null,status.neq.rejected')
     .order('created_at', { ascending: false })
-    .limit(Math.min(Math.max(Number(process.env.SCORE_LIMIT) || 200, 1), 200));
+    .limit(scoreLimit);
 
   if (error || !articles) {
     console.error('Failed to fetch articles:', error);
     throw error;
   }
 
-  const scoreable = articles.filter(article => assessContentQuality(article).tier !== 'external') as Article[];
+  // 模型恢复后顺带重评此前由规则通道兜底的文章：规则评分不懂语义，只用信号
+  // 强度推断，模型一恢复就该逐轮把它们换回模型判定。每轮只取最旧的 40 篇，
+  // 避免把一次常规运行变成全量重评。
+  let requeue: Article[] = [];
+  if (!heuristicMode) {
+    const { data: ruleScored } = await supabase
+      .from('articles')
+      .select('id, title, content, content_html, excerpt, score, pre_filtered, source_id')
+      .eq('scoring_method', RULE_SCORING_METHOD)
+      .eq('pre_filtered', true)
+      .order('scored_at', { ascending: true })
+      .limit(Math.min(40, scoreLimit));
+    const known = new Set(articles.map(article => article.id));
+    // 只重评有实质内容的：没有正文的条目会被下面的 unscoreable 分支判为
+    // rejected，而那批文章可能已经在首页，不能因为重评反而被下架。
+    requeue = ((ruleScored || []) as Article[])
+      .filter(article => !known.has(article.id))
+      .filter(article => assessContentQuality(article).tier !== 'external');
+    if (requeue.length > 0) {
+      console.log(`↻ 模型已恢复，顺带重评 ${requeue.length} 篇规则评分文章\n`);
+    }
+  }
+  const candidates = [...articles, ...requeue];
+
+  const scoreable = candidates.filter(article => assessContentQuality(article).tier !== 'external') as Article[];
   const scoreableIds = new Set(scoreable.map(article => article.id));
   const unscoreable = articles.filter(article => !scoreableIds.has(article.id));
   if (unscoreable.length > 0) {
