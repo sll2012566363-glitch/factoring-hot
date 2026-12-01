@@ -30,7 +30,7 @@ jobs:
 
       # 生成上一个月的月刊（每月 1 日结算上月），CLI 内部按 ISO 月份取数。
       # generate-reports.ts monthly 默认生成当月；每月 1 日生成当月会几乎为空，
-      # 因此这里先尝试上月，失败（例如脚本要求参数）则回退当月。
+      # 上月生成失败必须显式失败，不能用当月报告掩盖。
       - name: Generate monthly report
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -42,4 +42,4 @@ jobs:
           YEAR=$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y)
           MONTH=$(date -u -d "$(date -u +%Y-%m-01) -1 month" %-m)
           echo "Generating monthly report for $YEAR-$MONTH"
-          npx tsx src/scripts/generate-reports.ts monthly "$YEAR" "$MONTH" || npx tsx src/scripts/generate-reports.ts monthly
+          npx tsx src/scripts/generate-reports.ts monthly "$YEAR" "$MONTH"

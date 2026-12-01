@@ -27,9 +27,12 @@ export function encodeCursor(cursor: Cursor): string {
 export function decodeCursor(raw: string): Cursor | null {
   try {
     const decoded = Buffer.from(raw, 'base64url').toString('utf-8');
-    const [createdAt, id] = decoded.split('|');
-    if (!createdAt || !id) return null;
-    return { createdAt, id };
+    const parts = decoded.split('|');
+    if (parts.length !== 2) return null;
+    const [createdAt, id] = parts;
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(createdAt) || !Number.isFinite(Date.parse(createdAt))) return null;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+    return { createdAt: new Date(createdAt).toISOString(), id };
   } catch {
     return null;
   }
@@ -52,7 +55,7 @@ export function checkETagMatch(request: NextRequest, etag: string): NextResponse
   if (ifNoneMatch && ifNoneMatch === etag) {
     return new NextResponse(null, {
       status: 304,
-      headers: { 'ETag': etag, 'Cache-Control': 'public, max-age=300' },
+      headers: { 'ETag': etag, 'Cache-Control': 'public, max-age=60, s-maxage=60', 'Access-Control-Allow-Origin': '*' },
     });
   }
   return null;
@@ -155,7 +158,12 @@ export async function checkRateLimit(request: NextRequest): Promise<NextResponse
 // ── Standard JSON response builder ─────────────────────────────────
 export function jsonResponse(body: unknown, request: NextRequest, extraHeaders?: Record<string, string>): NextResponse {
   const bodyStr = JSON.stringify(body);
-  const etag = generateETag(bodyStr);
+  // generatedAt is response metadata, not a content change. Including the
+  // current clock made conditional GETs miss forever even for identical data.
+  const stableBody = body && typeof body === 'object' && !Array.isArray(body)
+    ? Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'generatedAt'))
+    : body;
+  const etag = `W/${generateETag(JSON.stringify(stableBody))}`;
 
   // Check ETag first
   const notModified = checkETagMatch(request, etag);
@@ -164,7 +172,7 @@ export function jsonResponse(body: unknown, request: NextRequest, extraHeaders?:
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'ETag': etag,
-    'Cache-Control': 'public, max-age=300, s-maxage=600',
+    'Cache-Control': 'public, max-age=60, s-maxage=60',
     'Access-Control-Allow-Origin': '*',
     'X-Content-Type-Options': 'nosniff',
     ...extraHeaders,
@@ -227,7 +235,7 @@ export function rssResponse(xml: string): NextResponse {
     status: 200,
     headers: {
       'Content-Type': 'application/rss+xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=1800, s-maxage=3600',
+      'Cache-Control': 'public, max-age=60, s-maxage=60',
       'Access-Control-Allow-Origin': '*',
     },
   });

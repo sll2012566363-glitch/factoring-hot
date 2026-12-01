@@ -45,8 +45,8 @@ export default function AgentPage() {
           <section className="surface p-5">
             <h2 className="section-title mb-1">1. Skill（推荐给 Agent 用）</h2>
             <p className="text-sm text-[var(--muted)] mb-3">
-              适用于 Claude Code、Cursor、Gemini CLI 等支持 SKILL.md 标准的 Agent。把下面链接发给你的 Agent，
-              它会自动读取并安装为技能，之后可直接理解"保理""供应链金融""ABS"等相关提问该调用哪个接口。
+              下面链接提供接口使用说明。支持技能安装的 Agent 可按其安装流程接入；其他工具可直接阅读说明并调用 REST API。
+              发送链接并不等于完成安装，也不会自动开启后台监控。
             </p>
             <Code>{'https://factoring-hot.vercel.app/SKILL.md'}</Code>
           </section>

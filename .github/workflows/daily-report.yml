@@ -1,16 +1,21 @@
-name: Reports (Daily + Weekly, 8AM Beijing)
+name: Reports (Daily + Weekly + Current Month)
 
 on:
   # 报告必须在全链路完成后再生成，否则会读取到尚未评分的旧数据。
   workflow_run:
-    workflows: ["Pipeline (fetch → pre-filter → enrich → score → cluster)"]
+    workflows: ["Pipeline (fetch → pre-filter → enrich → score → cluster)", "Realtime Pipeline (every 10min)"]
     types: [completed]
   workflow_dispatch:
+
+concurrency:
+  group: factoring-reports
+  cancel-in-progress: false
 
 jobs:
   report:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -43,3 +48,12 @@ jobs:
           LLM_API_URL: ${{ secrets.LLM_API_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
         run: npx tsx src/scripts/generate-reports.ts weekly
+
+      - name: Refresh current monthly report
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: ${{ secrets.LLM_API_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: npx tsx src/scripts/generate-reports.ts monthly

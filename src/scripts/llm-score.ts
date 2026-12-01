@@ -272,6 +272,7 @@ export async function runScore() {
     .is('score', null)
     .eq('pre_filtered', true)
     .or('status.is.null,status.neq.rejected')
+    .order('created_at', { ascending: false })
     .limit(Math.min(Math.max(Number(process.env.SCORE_LIMIT) || 200, 1), 200));
 
   if (error || !articles) {
@@ -283,10 +284,11 @@ export async function runScore() {
   const scoreableIds = new Set(scoreable.map(article => article.id));
   const unscoreable = articles.filter(article => !scoreableIds.has(article.id));
   if (unscoreable.length > 0) {
-    await Promise.all(unscoreable.map(article => supabase.from('articles').update({
+    const updates = await Promise.all(unscoreable.map(article => supabase.from('articles').update({
       status: 'rejected', is_selected: false,
       ai_reason: '未取得足以核验行业相关性的正文或摘要。',
     }).eq('id', article.id)));
+    for (const update of updates) if (update.error) throw update.error;
   }
   console.log(`Found ${scoreable.length} articles with full text or usable summaries to score; ${unscoreable.length} empty items skipped\n`);
 
@@ -387,7 +389,7 @@ export async function runScore() {
   console.log(`   Failed:  ${failed}`);
   console.log(`   Skipped: ${skipped}`);
   console.log(`   Total:   ${scoreable.length}`);
-  if (scoreable.length > 0 && failed >= Math.max(3, scored)) {
+  if (scoreable.length > 0 && failed > 0 && failed >= scored) {
     // Actions runner → 国内 LLM API 的链路间歇性不通（实测 20/21 请求亚秒级
     // fetch failed，仅个别成功）。多数失败必须显式红掉：否则连接性回归被
     // 绿色步骤掩盖。失败文章保持 score IS NULL，下一轮自愈重试。

@@ -43,16 +43,15 @@ async function acquireRunLock(): Promise<RunLock> {
     return {
       allowed: true,
       finish: async (status) => {
-        await supabase
+        const { error } = await supabase
           .from('pipeline_runs')
           .update({ status, finished_at: new Date().toISOString() })
           .eq('id', runId);
+        if (error) throw error;
       },
     };
   } catch (error) {
-    // pipeline_runs migration not applied yet — log and proceed unlocked.
-    console.warn(`Run lock unavailable (${(error as Error).message}); proceeding without lock.`);
-    return { allowed: true, finish: async () => {} };
+    throw new Error(`Run lock unavailable: ${(error as Error).message}`);
   }
 }
 
@@ -67,7 +66,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const lock = await acquireRunLock();
+  let lock: RunLock;
+  try { lock = await acquireRunLock(); }
+  catch {
+    return NextResponse.json({ error: 'Pipeline lock unavailable; retry later' }, { status: 503 });
+  }
   if (!lock.allowed) {
     return NextResponse.json(
       { error: 'Pipeline is already running. Try again after it finishes.' },
@@ -90,7 +93,8 @@ export async function GET(request: NextRequest) {
 
   try {
     const fetchOk = await runStep('fetch', async () => (await import('@/scripts/fetch-sources')).runFetch());
-    const enrichOk = fetchOk && await runStep('enrich', async () => (await import('@/scripts/enrich-articles')).runEnrich());
+    const preFilterOk = fetchOk && await runStep('preFilter', async () => (await import('@/scripts/pre-filter')).runPreFilter());
+    const enrichOk = preFilterOk && await runStep('enrich', async () => (await import('@/scripts/enrich-articles')).runEnrich());
     const scoreOk = enrichOk && await runStep('score', async () => {
       if (!process.env.LLM_API_KEY && !process.env.DEEPSEEK_API_KEY) throw new Error('LLM_API_KEY not configured');
       return (await import('@/scripts/llm-score')).runScore();

@@ -27,6 +27,11 @@ export async function POST(request: NextRequest) {
     if (!source) return NextResponse.json({ error: 'Unknown or unapproved WeChat source' }, { status: 400 });
     if (!isWechatArticleUrl(url)) return NextResponse.json({ error: 'A valid mp.weixin.qq.com/s article URL is required' }, { status: 400 });
 
+    const { data: existing, error: lookupError } = await supabase.from('articles')
+      .select('id, title, source_name, content_quality, pub_date').eq('link', url).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (existing) return NextResponse.json({ success: true, alreadyExists: true, article: existing });
+
     const fetched = await fetchArticleContent(url);
     if (!fetched?.title || !hasFullContent({ content: fetched.text, content_html: fetched.html })) {
       return NextResponse.json({ error: 'Full article content could not be verified; nothing was imported' }, { status: 422 });
@@ -69,10 +74,17 @@ export async function POST(request: NextRequest) {
 
     const { data, error } = await supabase
       .from('articles')
-      .upsert(article, { onConflict: 'link' })
+      // Ignore duplicates atomically: a concurrent import must not reset review state.
+      .upsert(article, { onConflict: 'link', ignoreDuplicates: true })
       .select('id, title, source_name, content_quality, pub_date')
-      .single();
+      .maybeSingle();
     if (error) throw error;
+    if (!data) {
+      const { data: duplicate, error: duplicateError } = await supabase.from('articles')
+        .select('id, title, source_name, content_quality, pub_date').eq('link', url).single();
+      if (duplicateError) throw duplicateError;
+      return NextResponse.json({ success: true, alreadyExists: true, article: duplicate });
+    }
     return NextResponse.json({ success: true, article: data });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Import failed' }, { status: 500 });

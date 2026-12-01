@@ -26,13 +26,14 @@ interface RunRecord {
   duration_s: number;
 }
 
-/** 指标落库：列不存在时静默跳过（迁移 20260828 前的兼容行为）。 */
+/** Persist metrics; monitoring failures must not look like successful runs. */
 async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk: boolean) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;
-  try {
-    await supabase.from('pipeline_runs').insert({
+    const { error } = await supabase.from('pipeline_runs').insert({
       status: allOk ? 'finished' : 'failed',
       trigger: mode,
+      started_at: new Date(Date.now() - steps.reduce((sum, step) => sum + step.duration_s, 0) * 1000).toISOString(),
+      finished_at: new Date().toISOString(),
       metrics: {
         pipeline_version: 2,
         steps_ok: steps.filter(s => s.exit === 'ok').length,
@@ -40,7 +41,7 @@ async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk:
       },
       step_results: steps,
     });
-  } catch { /* metrics column may not exist yet; run is still recorded by status */ }
+    if (error) throw new Error(`Pipeline metrics could not be saved: ${error.message}`);
 }
 
 /**
@@ -117,43 +118,52 @@ async function main() {
 
   if (realtime) {
     console.log('⚡ 实时更新模式（抓取 → 预筛 → 正文 → 评分 → 状态校准）...\n');
+    // 第三个字段 blocking：核心链路（抓取/预筛/正文）失败即终止；
+    // 评分/校准/聚类依赖前序产物，本身失败不代表数据没进来，降级继续跑，
+    // 只把整体结果标记为失败以保持可见性。
     const steps = [
-      ['1/5 抓取文章', 'src/scripts/fetch-sources.ts'],
-      ['2/5 预筛过滤', 'src/scripts/pre-filter.ts'],
-      ['3/5 充实正文', 'src/scripts/enrich-articles.ts'],
-      ['4/5 LLM评分', 'src/scripts/llm-score.ts'],
-      ['5/5 状态校准', 'src/scripts/reconcile-selection.ts'],
+      ['1/5 抓取文章', 'src/scripts/fetch-sources.ts', true],
+      ['2/5 预筛过滤', 'src/scripts/pre-filter.ts', true],
+      ['3/5 充实正文', 'src/scripts/enrich-articles.ts', true],
+      ['4/5 LLM评分', 'src/scripts/llm-score.ts', false],
+      ['5/5 状态校准', 'src/scripts/reconcile-selection.ts', false],
     ] as const;
     const records: RunRecord[] = [];
-    for (const [name, script] of steps) {
+    let realtimeOk = true;
+    for (const [name, script, blocking] of steps) {
       const record = await runStep(name, script);
       records.push(record);
       if (record.exit !== 'ok') {
-        await recordRun('realtime', 'realtime', records, false);
-        process.exitCode = 1;
-        return;
+        realtimeOk = false;
+        if (blocking) break;
       }
     }
-    await recordRun('realtime', 'realtime', records, true);
+    if (!realtimeOk) process.exitCode = 1;
+    await recordRun('realtime', 'realtime', records, realtimeOk);
     return;
   }
 
   console.log('🚀 开始执行全链路管道...\n');
 
   const steps = [
-    ['1/6 抓取文章', 'src/scripts/fetch-sources.ts'],
-    ['2/6 预筛过滤', 'src/scripts/pre-filter.ts'],
-    ['3/6 充实正文', 'src/scripts/enrich-articles.ts'],
-    ['4/6 LLM评分', 'src/scripts/llm-score.ts'],
-    ['5/6 状态校准', 'src/scripts/reconcile-selection.ts'],
-    ['6/6 事件聚类', 'src/scripts/cluster-events.ts'],
+    ['1/6 抓取文章', 'src/scripts/fetch-sources.ts', true],
+    ['2/6 预筛过滤', 'src/scripts/pre-filter.ts', true],
+    ['3/6 充实正文', 'src/scripts/enrich-articles.ts', true],
+    ['4/6 LLM评分', 'src/scripts/llm-score.ts', false],
+    ['5/6 状态校准', 'src/scripts/reconcile-selection.ts', false],
+    ['6/6 事件聚类', 'src/scripts/cluster-events.ts', false],
   ] as const;
   const records: RunRecord[] = [];
   let allOk = true;
-  for (const [name, script] of steps) {
+  for (const [name, script, blocking] of steps) {
     const record = await runStep(name, script);
     records.push(record);
-    if (record.exit !== 'ok') { allOk = false; break; }
+    if (record.exit !== 'ok') {
+      allOk = false;
+      // 核心链路失败才中断；LLM 评分等外部依赖失败时继续执行聚类与校准，
+      // 否则一次 LLM 故障会让当天的抓取与事件聚类全部丢失。
+      if (blocking) break;
+    }
   }
 
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);

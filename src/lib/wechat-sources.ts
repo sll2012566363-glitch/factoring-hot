@@ -25,6 +25,7 @@ export function isWechatArticleUrl(value: string): boolean {
     const url = new URL(value);
     return url.protocol === 'https:'
       && url.hostname === 'mp.weixin.qq.com'
+      && !url.username && !url.password && !url.port
       && /^\/s(?:\/|$)/.test(url.pathname);
   } catch {
     return false;

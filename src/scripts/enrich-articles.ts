@@ -55,6 +55,7 @@ export async function runEnrich() {
     .is('content', null)
     .eq('pre_filtered', true)
     .or(`content_checked_at.is.null,content_checked_at.lt.${retryBefore}`)
+    .order('created_at', { ascending: false })
     .limit(500);
 
   if (error) {
@@ -63,16 +64,17 @@ export async function runEnrich() {
   }
 
   // Also fetch articles with empty string content
-  const { data: emptyArticles } = await supabase
+  const { data: emptyArticles, error: emptyError } = await supabase
     .from('articles')
     .select('id, title, link, content, content_html, content_checked_at, pub_date, status')
     .eq('content', '')
     .eq('pre_filtered', true)
     .or(`content_checked_at.is.null,content_checked_at.lt.${retryBefore}`)
+    .order('created_at', { ascending: false })
     .limit(500);
 
   // Also fetch articles that have plain text content but no content_html yet
-  const { data: noHtmlArticles } = await supabase
+  const { data: noHtmlArticles, error: noHtmlError } = await supabase
     .from('articles')
     .select('id, title, link, content, content_html, content_checked_at, pub_date, status')
     .is('content_html', null)
@@ -80,7 +82,11 @@ export async function runEnrich() {
     .neq('content', '')
     .eq('pre_filtered', true)
     .or(`content_checked_at.is.null,content_checked_at.lt.${retryBefore}`)
+    .order('created_at', { ascending: false })
     .limit(200);
+
+  if (emptyError) throw emptyError;
+  if (noHtmlError) throw noHtmlError;
 
   // Combine and deduplicate
   const allArticles: Article[] = [];
@@ -110,9 +116,10 @@ export async function runEnrich() {
 
     if (!result) {
       failed++;
-      await supabase.from('articles').update(
+      const { error: updateError } = await supabase.from('articles').update(
         contentQualityFields({ content: article.content, content_html: article.content_html }),
       ).eq('id', article.id);
+      if (updateError) throw updateError;
       console.log(`  ✗ Could not enrich\n`);
     } else {
       const updatePayload: Record<string, any> = {

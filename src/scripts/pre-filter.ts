@@ -13,6 +13,7 @@ import {
   matchesTopicSignal,
 } from '../lib/relevance';
 import { isScriptInvoked } from '../lib/script-entry';
+import { fallbackDecision, readBatchDecisions } from '../lib/pre-filter-decisions';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -160,14 +161,8 @@ ${articleList}
       }
 
       // 解析结果 — 支持 {items: [...]} 或直接 [...]
-      const parsedObject = parsed as Record<string, unknown>;
-      const items = (Array.isArray(parsed) ? parsed : (parsedObject.items || parsedObject.results || [])) as Array<Record<string, unknown>>;
-
-      for (const item of items) {
-        const idx = typeof item.index === 'number' ? item.index - 1 : -1;
-        if (idx >= 0 && idx < batch.length) {
-          results.set(batch[idx].id, !!item.relevant);
-        }
+      for (const [id, decision] of readBatchDecisions(parsed, batch.map(a => a.id))) {
+        results.set(id, decision);
       }
 
       // 模型漏项时按确定性规则兜底，不能默认为通过。
@@ -181,13 +176,13 @@ ${articleList}
 
 /**
  * LLM 不可用时的保守兜底：不盲目保留，只让命中高置信关键词的文章过关，
- * 其余（不确定但有蹭词嫌疑的）一律淘汰，等下次 LLM 可用时再判。
+ * 不确定项保持 pre_filtered=null，下一轮重新审核，不因服务故障淘汰文章。
  */
 function fallbackOnLLMFailure(batch: Article[], results: Map<string, boolean>) {
   for (const a of batch) {
     if (!results.has(a.id)) {
-      const text = `${a.title} ${a.content || ''} ${a.excerpt || ''}`;
-      results.set(a.id, !editorialExclusionReason(a.title, a.link) && matchesTopicSignal(text));
+      const decision = fallbackDecision(a);
+      if (decision !== null) results.set(a.id, decision);
     }
   }
 }
@@ -214,7 +209,7 @@ export async function runPreFilter() {
 
   if (!articles || articles.length === 0) {
     console.log('No articles to pre-filter.');
-    return { passed: 0, filtered: 0, total: 0 };
+    return { passed: 0, filtered: 0, deferred: 0, total: 0 };
   }
 
   console.log(`Found ${articles.length} articles to pre-filter\n`);
@@ -270,7 +265,7 @@ export async function runPreFilter() {
         .from('articles')
         .update({ pre_filtered: true, status: 'pending', is_selected: false, score: null })
         .in('id', batch);
-      if (error) console.error(`Failed to update passed batch:`, error);
+      if (error) throw new Error(`Failed to update passed batch: ${error.message}`);
     }
   }
 
@@ -288,10 +283,12 @@ export async function runPreFilter() {
           ai_reason: '预筛淘汰：标题与摘要均无保理/供应链金融相关信号',
         })
         .in('id', batch);
-      if (error) console.error(`Failed to update filtered batch:`, error);
+      if (error) throw new Error(`Failed to update filtered batch: ${error.message}`);
     }
   }
 
+  const deferred = articles.length - passed.length - filtered.length;
+  if (deferred) console.warn(`⚠ ${deferred} 篇因模型不可用或响应缺项保留待审，下一轮重试`);
   console.log(`\n✅ Pre-filter complete!`);
   console.log(`   通过: ${passed.length} (${(passed.length / articles.length * 100).toFixed(1)}%)`);
   console.log(`   淘汰: ${filtered.length} (${(filtered.length / articles.length * 100).toFixed(1)}%)`);
@@ -300,6 +297,7 @@ export async function runPreFilter() {
   return {
     passed: passed.length,
     filtered: filtered.length,
+    deferred,
     total: articles.length,
   };
 }
