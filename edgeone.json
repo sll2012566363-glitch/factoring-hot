@@ -1,0 +1,11 @@
+{
+  "buildCommand": "npm run build",
+  "installCommand": "npm ci",
+  "nodeVersion": "22.11.0",
+  "rewrites": [
+    { "source": "/feed.xml", "destination": "/feed" },
+    { "source": "/feed/all.xml", "destination": "/feed/all" },
+    { "source": "/feed/daily.xml", "destination": "/feed/daily" },
+    { "source": "/feed/category/:cat.xml", "destination": "/feed/category/:cat" }
+  ]
+}

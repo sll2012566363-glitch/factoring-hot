@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { ArrowUpRight, FileClock, LayoutList, Search, Sparkles, Tags } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import DateGroup from '@/components/DateGroup';
-import { Article } from '@/types';
+import { Article, EventCluster } from '@/types';
 
 const sections = [
   { id: 'frontier', name: '深度解读' },
@@ -46,7 +47,9 @@ function formatDateLabel(dateStr: string): string {
 function groupByDate(articles: Article[]) {
   const groups = new Map<string, Article[]>();
   articles.forEach(article => {
-    const key = beijingDateKey(article.pub_date);
+    // 与卡片时间口径保持一致：优先用本站收录时间（created_at），
+    // 否则会出现"卡片显示今天 14:20、却分到昨天组"的不一致。
+    const key = beijingDateKey(article.created_at || article.pub_date);
     groups.set(key, [...(groups.get(key) || []), article]);
   });
   return Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([key, items]) => ({
@@ -54,12 +57,24 @@ function groupByDate(articles: Article[]) {
   }));
 }
 
-export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedAt }: { initialArticles: Article[]; sourceBriefs: Article[]; lastFetchedAt: string | null }) {
+export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedAt, events }: { initialArticles: Article[]; sourceBriefs: Article[]; lastFetchedAt: string | null; events?: EventCluster[] }) {
+  const router = useRouter();
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') router.refresh(); };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [router]);
   const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const focus = useMemo(() => {
     const today = beijingDateKey(new Date().toISOString());
-    const todayArticles = initialArticles.filter(article => beijingDateKey(article.pub_date) === today);
+    const todayArticles = initialArticles.filter(article => beijingDateKey(article.created_at || article.pub_date) === today);
     return [...(todayArticles.length ? todayArticles : initialArticles)].sort((a, b) => (b.score || 0) - (a.score || 0))[0];
   }, [initialArticles]);
   const filteredArticles = useMemo(() => initialArticles.filter(article => {
@@ -92,8 +107,8 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
 
       <section className="realtime-strip" aria-label="实时采集状态">
         <span className="realtime-dot" />
-        <strong>实时采集</strong>
-        <span>{lastFetchedAt ? `最近抓取 ${new Intl.DateTimeFormat('zh-CN', { timeZone: BEIJING_TIME_ZONE, hour: '2-digit', minute: '2-digit' }).format(new Date(lastFetchedAt))}` : '等待首次抓取'}</span>
+        <strong>持续采集</strong>
+        <span>{lastFetchedAt ? `最近采集尝试 ${new Intl.DateTimeFormat('zh-CN', { timeZone: BEIJING_TIME_ZONE, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(lastFetchedAt))}` : '等待首次抓取'}</span>
         <span>编辑精选 {initialArticles.length} 篇</span>
         {sourceBriefs.length > 0 && <span>待核实线索 {sourceBriefs.length} 条</span>}
       </section>
@@ -104,6 +119,27 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
         <p>{focus.ai_reason || focus.excerpt || focus.content || '多源行业信息正在持续汇集。'}</p>
         <div className="hero-focus-meta"><span><strong>{focus.source_name}</strong></span><span>{Math.round(focus.score || 0)} 分关注度</span><Link href={`/article/${focus.id}`}>查看解读 <ArrowUpRight size={13} /></Link></div>
       </section>}
+
+      {events && events.length > 0 && (
+        <section className="event-strip" aria-label="多源事件追踪">
+          <div className="event-strip-head">
+            <h2>多源事件追踪</h2>
+            <Link href="/topics">全部事件 <ArrowUpRight size={12} style={{ display: 'inline', verticalAlign: '-1px' }} /></Link>
+          </div>
+          <div className="event-cards">
+            {events.map(ev => (
+              <article className="event-card" key={ev.id}>
+                <div className="event-card-top">
+                  <span className="event-badge">{ev.source_count} 家报道</span>
+                  {ev.max_score != null && <span className="event-card-score">{Math.round(ev.max_score)} 分</span>}
+                </div>
+                <h3><Link href={ev.primary_article_id ? `/article/${ev.primary_article_id}` : '/topics'}>{ev.primary_title}</Link></h3>
+                <div className="event-card-foot"><span>{ev.cluster_date} · 多信源交叉印证</span><Link href="/topics" aria-label="查看事件详情"><ArrowUpRight size={13} /></Link></div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="home-map" aria-label="信息入口">
         <Link href="/all" className="home-map-card">

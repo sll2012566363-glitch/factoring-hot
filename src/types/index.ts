@@ -59,6 +59,16 @@ export interface ClusterResult {
   created_at: string;
 }
 
+/** 首页「今日多源事件」卡片：来自 topic_clusters 表 */
+export interface EventCluster {
+  id: string;
+  primary_article_id: string | null;
+  primary_title: string;
+  source_count: number;
+  max_score: number | null;
+  cluster_date: string;
+}
+
 export interface DailyReport {
   id: string;
   report_date: string;
