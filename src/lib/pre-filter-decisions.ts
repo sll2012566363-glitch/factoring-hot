@@ -1,4 +1,4 @@
-import { editorialExclusionReason, matchesTopicSignal } from './relevance';
+import { editorialExclusionReason, matchesCandidateTopic, matchesTopicSignal } from './relevance';
 
 /** Invalid/missing model decisions must stay pending, never become rejection. */
 export function readBatchDecisions(payload: unknown, ids: string[]): Map<string, boolean> {
@@ -20,6 +20,12 @@ export function readBatchDecisions(payload: unknown, ids: string[]): Map<string,
 
 export function fallbackDecision(article: { title: string; link?: string; content?: string | null; excerpt?: string | null }): boolean | null {
   if (editorialExclusionReason(article.title, article.link)) return false;
-  if (matchesTopicSignal(`${article.title} ${article.content || ''} ${article.excerpt || ''}`)) return true;
+  const text = `${article.title} ${article.content || ''} ${article.excerpt || ''}`;
+  if (matchesTopicSignal(text)) return true;
+  // 连宽泛行业关联（供应链+账期、票据+贴现等）都不命中时，模型也没有任何
+  // 依据判它相关——直接淘汰，而不是留在待审队列里无限重试。
+  // 旧逻辑对"完全无信号"也返回 null，结果 LLM 一旦不可用，当天抓到的几百篇
+  // 全部堆在 pre_filtered=null，既进不了评分也进不了首页，抓取等于白跑。
+  if (!matchesCandidateTopic(text)) return false;
   return null;
 }

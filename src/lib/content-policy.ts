@@ -5,6 +5,19 @@ export const SIGNAL_MIN_SCORE = 6;
 // 6分以上且正文完整的强相关文章均可公开展示；分数只用于内容分层。
 export const PUBLISH_MIN_SCORE = 6;
 export const MUST_READ_MIN_SCORE = 25;
+// 规则评分的发布线显著高于模型评分：它不读语义，只能靠信号强度推断，
+// 同一阈值下会放进更多边缘内容。达不到这条线的文章留在 pending，
+// 等 LLM 通道恢复后重评，而不是被拒绝。
+export const HEURISTIC_PUBLISH_MIN_SCORE = 14;
+
+/**
+ * 可进入"可发布"判定的评分来源。
+ * 'rule' 是规则评分（LLM 不可用时的降级通道），数据库 articles_scoring_method_check
+ * 约束里本就保留了这个枚举值，与既有 schema 设计一致。
+ */
+export type ScoringMethod = 'llm' | 'rule';
+export const RULE_SCORING_METHOD: ScoringMethod = 'rule';
+const PUBLISHABLE_METHODS = new Set<string>(['llm', RULE_SCORING_METHOD]);
 
 export type ReviewStatus = 'pending' | 'selected' | 'rejected';
 
@@ -78,15 +91,17 @@ export function decideSelection(article: SelectionInput): SelectionDecision {
   if (article.pre_filtered !== true) {
     return { status: 'rejected', isSelected: false, reason: 'not_pre_filtered' };
   }
-  if (article.scoring_method !== 'llm') {
+  const method = article.scoring_method || '';
+  if (!PUBLISHABLE_METHODS.has(method)) {
     return { status: 'pending', isSelected: false, reason: 'signal' };
   }
 
   const score = Number(article.score);
   const hasScore = Number.isFinite(score);
   const hasFullBody = assessContentQuality(article).tier === 'full';
+  const publishFloor = method === RULE_SCORING_METHOD ? HEURISTIC_PUBLISH_MIN_SCORE : PUBLISH_MIN_SCORE;
 
-  if (hasScore && score >= PUBLISH_MIN_SCORE && hasFullBody && reasonAllowsPublication(article.ai_reason)) {
+  if (hasScore && score >= publishFloor && hasFullBody && reasonAllowsPublication(article.ai_reason)) {
     return { status: 'selected', isSelected: true, reason: 'publishable' };
   }
   if (!hasScore || score >= SIGNAL_MIN_SCORE) {

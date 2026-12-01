@@ -6,6 +6,7 @@ import { titleSimilarity } from '../src/lib/title-similarity';
 import {
   applyObjectiveNewsFloor,
   decideSelection,
+  HEURISTIC_PUBLISH_MIN_SCORE,
   reasonAllowsPublication,
   normalizeSelectionReason,
   PUBLISH_MIN_SCORE,
@@ -39,7 +40,13 @@ test('publication requires pre-filter, LLM score and full text', () => {
   const full = { content: '供应链金融业务事实。'.repeat(50), content_html: '' };
   assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'llm', score: PUBLISH_MIN_SCORE }).status, 'selected');
   assert.equal(decideSelection({ ...full, pre_filtered: false, scoring_method: 'llm', score: 100 }).status, 'rejected');
-  assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'rule', score: 100 }).status, 'pending');
+  // 规则评分是 LLM 不可用时的降级通道：可以发布，但门槛更高，
+  // 不够分的留在 pending 等模型恢复后重评，而不是被拒绝。
+  assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'rule', score: HEURISTIC_PUBLISH_MIN_SCORE }).status, 'selected');
+  assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'rule', score: HEURISTIC_PUBLISH_MIN_SCORE - 1 }).status, 'pending');
+  // 未登记的评分来源不得进入发布判定（白名单而非黑名单）。
+  assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'manual', score: 100 }).status, 'pending');
+  assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: null, score: 100 }).status, 'pending');
   assert.equal(decideSelection({ content: '摘要'.repeat(50), pre_filtered: true, scoring_method: 'llm', score: PUBLISH_MIN_SCORE }).status, 'pending');
   assert.equal(decideSelection({ ...full, pre_filtered: true, scoring_method: 'llm', score: SIGNAL_MIN_SCORE - 1 }).status, 'rejected');
 });

@@ -3,12 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { assessContentQuality, contentQualityFields } from '@/lib/content-quality';
+import { scoreHeuristic } from '@/lib/heuristic-score';
 import {
   applyObjectiveNewsFloor,
   decideSelection,
   MUST_READ_MIN_SCORE,
   normalizeSelectionReason,
   PUBLISH_MIN_SCORE,
+  RULE_SCORING_METHOD,
   SIGNAL_MIN_SCORE,
 } from '@/lib/content-policy';
 import { isScriptInvoked } from '@/lib/script-entry';
@@ -256,12 +258,57 @@ export async function scoreWithMedian(article: Article): Promise<ScoreResult | n
   return { ...anchorResult, score: total, dimensions: dims };
 }
 
+/**
+ * 最小代价探活：一个问题、1 个 token、15 秒超时。
+ * 失败时返回可读原因，便于在 Actions 日志里分辨"账号未实名/配额"和
+ * "网络不通"——两者的处置办法完全不同。
+ */
+async function probeLlm(): Promise<{ ok: boolean; detail: string }> {
+  try {
+    const response = await fetch(`${LLM_API_URL}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${LLM_API_KEY}` },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+        temperature: 0,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.ok) return { ok: true, detail: 'ok' };
+    const body = (await response.text()).replace(/\s+/g, ' ').substring(0, 180);
+    return { ok: false, detail: `HTTP ${response.status} ${body}` };
+  } catch (error) {
+    return { ok: false, detail: (error as Error).message.substring(0, 120) };
+  }
+}
+
 export async function runScore() {
   console.log(`🤖 Starting LLM scoring with ${MODEL}...\n`);
 
   if (!LLM_API_KEY) {
     console.error('ERROR: LLM_API_KEY is not set. Export it before running.');
     throw new Error('LLM_API_KEY not set');
+  }
+
+  // ── LLM 可用性探测 ────────────────────────────────────
+  // 逐篇超时要 90s，若账号级不可用（403 未实名、配额耗尽），94 篇文章要耗
+  // 两个多小时才能发现全部失败。开工前用一次最小请求探活，不可用则整轮走
+  // 规则评分——抓取到的内容仍然完成评分、聚类与展示，不会整条链路停摆。
+  const forceHeuristic = ['1', 'true', 'yes'].includes((process.env.SCORE_MODE || '').toLowerCase());
+  let heuristicMode = forceHeuristic;
+  if (forceHeuristic) {
+    console.log('⚙️  SCORE_MODE 指定规则评分：跳过 LLM，直接走 heuristic 通道\n');
+  } else {
+    const probe = await probeLlm();
+    if (!probe.ok) {
+      heuristicMode = true;
+      console.log(`⚠️  LLM 探活失败（${probe.detail}）`);
+      console.log('⚠️  本轮降级为规则评分：scoring_method=heuristic，分数待 LLM 恢复后重评\n');
+    } else {
+      console.log('✅ LLM 探活通过\n');
+    }
   }
 
   // `scoring_method` records an attempt, not completion. Enrichment may add a
@@ -295,23 +342,28 @@ export async function runScore() {
   let scored = 0;
   let failed = 0;
   let skipped = 0;
+  let heuristicScored = 0;
   // 单次评分请求实测 25-43s，边界文章三评串行更是 75-130s；并发 2 时
   // 40+ 篇的补评分批次会撞 10 分钟步骤超时被 SIGKILL。默认提到 4
   //（预筛同样维持 3 并发未见 API 降速），仍可被 SCORE_CONCURRENCY 覆盖。
   const concurrency = Math.min(Math.max(Number(process.env.SCORE_CONCURRENCY) || 4, 1), 8);
 
-  const applyResult = async (article: Article, result: ScoreResult) => {
-    const objective = applyObjectiveNewsFloor(article, result.score, result.dimensions);
+  const applyResult = async (article: Article, result: ScoreResult, method: 'llm' | 'rule' = 'llm') => {
+    // 客观新闻底线只对模型评分生效：它的作用是拉住"标题有关键事件、但模型
+    // 给分过低"的短讯。规则评分本身就是按事件信号累加，再套一层会自我放大。
+    const objective = method === 'llm'
+      ? applyObjectiveNewsFloor(article, result.score, result.dimensions)
+      : { score: result.score, dimensions: result.dimensions };
     const decision = decideSelection({
       ...article,
       score: objective.score,
-      scoring_method: 'llm',
+      scoring_method: method,
       ai_reason: result.reason,
     });
     const updatePayload: Record<string, any> = {
       score: objective.score,
       score_dimensions: objective.dimensions,
-      scoring_method: 'llm',
+      scoring_method: method,
       scored_at: new Date().toISOString(),
       status: decision.status,
       is_selected: decision.isSelected,
@@ -337,13 +389,16 @@ export async function runScore() {
       failed++;
     } else {
       scored++;
+      if (method === RULE_SCORING_METHOD) heuristicScored++;
       const dim = objective.dimensions;
       const calibrationNote = objective.score !== result.score ? ` (objective floor from ${result.score})` : '';
-      console.log(`  ✓ Score: ${objective.score}${calibrationNote} [F:${dim.frontier} M:${dim.industry_model} R:${dim.regulatory} D:${dim.dispute} N:${dim.normative}]`);
+      const tag = method === RULE_SCORING_METHOD ? '规则分' : 'Score';
+      const statusNote = method === RULE_SCORING_METHOD ? ` → ${decision.status}` : '';
+      console.log(`  ✓ ${tag}: ${objective.score}${calibrationNote}${statusNote} [F:${dim.frontier} M:${dim.industry_model} R:${dim.regulatory} D:${dim.dispute} N:${dim.normative}]`);
       if (result.excerpt) {
         console.log(`    "${result.excerpt.substring(0, 60)}..."`);
       }
-      if (result.reason) {
+      if (result.reason && method === 'llm') {
         console.log(`    选稿理由: "${result.reason.substring(0, 60)}..."`);
       }
       console.log('');
@@ -353,6 +408,11 @@ export async function runScore() {
   const processArticle = async (article: Article, index: number) => {
     const progress = `[${index + 1}/${scoreable.length}]`;
     console.log(`${progress} ${article.title.substring(0, 50)}...`);
+
+    if (heuristicMode) {
+      await applyResult(article, scoreHeuristic(article), RULE_SCORING_METHOD);
+      return;
+    }
 
     const result = await scoreWithMedian(article);
 
@@ -369,8 +429,10 @@ export async function runScore() {
     }
 
     if (!result) {
-      failed++;
-      console.log(`  ✗ Failed, keeping existing score\n`);
+      // 单篇失败（超时、响应不可解析、偶发 5xx）不该让文章永久停在无分状态：
+      // 降级规则评分兜底，标注 heuristic；LLM 恢复后由重评流程覆盖。
+      console.log('  ↴ LLM 未取得有效结果，转规则评分兜底');
+      await applyResult(article, scoreHeuristic(article), RULE_SCORING_METHOD);
     } else {
       await applyResult(article, result);
     }
@@ -384,18 +446,26 @@ export async function runScore() {
     }
   }));
 
-  console.log(`\n✅ LLM scoring complete!`);
-  console.log(`   Scored:  ${scored}`);
+  console.log(`\n✅ Scoring complete!`);
+  console.log(`   Scored:  ${scored}（LLM ${scored - heuristicScored} / 规则 ${heuristicScored}）`);
   console.log(`   Failed:  ${failed}`);
   console.log(`   Skipped: ${skipped}`);
   console.log(`   Total:   ${scoreable.length}`);
-  if (scoreable.length > 0 && failed > 0 && failed >= scored) {
-    // Actions runner → 国内 LLM API 的链路间歇性不通（实测 20/21 请求亚秒级
-    // fetch failed，仅个别成功）。多数失败必须显式红掉：否则连接性回归被
-    // 绿色步骤掩盖。失败文章保持 score IS NULL，下一轮自愈重试。
-    throw new Error(`LLM scoring majority failure: ${failed}/${scoreable.length} requests failed (scored ${scored}); marking the pipeline failed so connectivity regressions stay visible.`);
+
+  if (scored > 0 && heuristicScored === scored) {
+    // 全部走规则通道：数据是完整的（有分、可聚类、可进信息流），但语义判断
+    // 力弱于模型评分，必须显式告警。管道本身不置失败——下游日报依赖
+    // workflow_run 结论为 success，若这里红掉，等于用缺失日报二次惩罚一次
+    // 上游鉴权故障。
+    console.warn('\n⚠️  本轮全部评分来自规则通道（scoring_method=rule）。');
+    console.warn('⚠️  规则不懂语义，发布线已提高到 14 分控制误放；LLM 恢复后建议重评覆盖。');
   }
-  return { scored, failed, skipped: skipped + unscoreable.length, total: scoreable.length };
+
+  if (scoreable.length > 0 && failed > 0 && failed >= scored) {
+    // 走到这里说明连数据库写入都失败了——数据没落库，必须让管道失败。
+    throw new Error(`Scoring majority failure: ${failed}/${scoreable.length} writes failed (scored ${scored}).`);
+  }
+  return { scored, failed, skipped: skipped + unscoreable.length, total: scoreable.length, heuristicScored };
 }
 
 const isMain = isScriptInvoked(/llm-score/);
