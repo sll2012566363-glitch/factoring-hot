@@ -3,6 +3,7 @@ import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import { formatDateDaySafe } from '@/lib/date-utils';
 import { hasFullContent } from '@/lib/content-quality';
+import { cleanDisplayTitle } from '@/lib/display-title';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -115,10 +116,9 @@ export default async function TopicsPage() {
   const formatDate = (dateStr: string) => formatDateDaySafe(dateStr);
 
   const scoreColor = (score: number) => {
-    if (score >= 80) return 'bg-red-50 text-red-600';
-    if (score >= 60) return 'bg-orange-50 text-orange-600';
-    if (score >= 40) return 'bg-yellow-50 text-yellow-700';
-    return 'bg-gray-100 text-gray-500';
+    if (score >= 80) return 'bg-[var(--red-soft)] text-[var(--red)]';
+    if (score >= 60) return 'bg-[var(--gold-soft)] text-[var(--gold)]';
+    return 'bg-[var(--bg-2)] text-[var(--muted)]';
   };
 
   return (
@@ -133,9 +133,9 @@ export default async function TopicsPage() {
         </header>
 
         {hotTopics.length === 0 ? (
-          <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
-            <div className="text-gray-400 text-lg mb-2">暂无热门话题</div>
-            <p className="text-gray-400 text-sm">
+          <div className="bg-[var(--bg)] border border-[var(--line)] p-12 text-center">
+            <div className="text-[var(--muted)] text-lg mb-2">暂无热门话题</div>
+            <p className="text-[var(--muted)] text-sm">
               近 14 天内暂无多信源覆盖的事件聚类，请等待数据采集后查看
             </p>
           </div>
@@ -150,11 +150,11 @@ export default async function TopicsPage() {
                 <div className="p-5 pb-4">
                   <div className="flex items-start gap-3">
                     {/* Rank badge */}
-                    <div className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold ${
-                      index < 3
-                        ? 'bg-[var(--brand)] text-white'
-                        : 'bg-[var(--brand-soft)] text-[var(--brand)]'
-                    }`}>
+                    <div className={`flex-shrink-0 w-8 h-8 flex items-center justify-center text-sm font-bold ${
+ index < 3
+ ? 'bg-[var(--brand)] text-white'
+ : 'bg-[var(--brand-soft)] text-[var(--brand)]'
+ }`}>
                       {index + 1}
                     </div>
 
@@ -166,39 +166,39 @@ export default async function TopicsPage() {
                         rel="noopener noreferrer"
                         className="text-lg font-semibold text-[var(--ink)] leading-snug mb-2 hover:text-[var(--brand)] transition-colors"
                       >
-                        {cluster.primary_title}
+                        {cleanDisplayTitle(cluster.primary_title)}
                       </a>
 
                       {/* Meta row */}
                       <div className="flex flex-wrap items-center gap-2 text-xs mt-2">
                         {/* Category tag */}
                         {cluster.primary_category && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand)] font-medium">
+                          <span className="inline-flex items-center px-2 py-0.5 bg-[var(--brand-soft)] text-[var(--brand)] font-medium">
                             {SECTION_NAMES[cluster.primary_category] || cluster.primary_category}
                           </span>
                         )}
 
                         {/* Article count */}
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--paper)] text-[var(--muted)]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--paper)] text-[var(--muted)]">
                           {cluster.related_count + 1} 篇文章
                         </span>
 
                         {/* Source count */}
                         {cluster.source_count > 1 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand)] font-medium">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--brand-soft)] text-[var(--brand)] font-medium">
                             {cluster.source_count} 个信源
                           </span>
                         )}
 
                         {/* Score badge */}
                         {cluster.max_score > 0 && (
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded font-medium ${scoreColor(cluster.max_score)}`}>
+                          <span className={`inline-flex items-center px-2 py-0.5 font-medium ${scoreColor(cluster.max_score)}`}>
                             最高 {Math.round(cluster.max_score)} 分
                           </span>
                         )}
 
                         {/* Date */}
-                        <span className="text-gray-400">
+                        <span className="text-[var(--muted)]">
                           {formatDate(primaryDates.get(cluster.primary_article_id)!)}
                         </span>
                       </div>
@@ -212,13 +212,13 @@ export default async function TopicsPage() {
 
                       {/* Source names */}
                       {cluster.unique_sources && cluster.unique_sources.length > 0 && (
-                        <div className="mt-2 text-xs text-gray-400">
+                        <div className="mt-2 text-xs text-[var(--muted)]">
                           信源：{cluster.unique_sources.join('、')}
                         </div>
                       )}
 
                       {/* Primary source */}
-                      <div className="mt-1 text-xs text-gray-400">
+                      <div className="mt-1 text-xs text-[var(--muted)]">
                         主要来源：{cluster.primary_source}
                       </div>
                     </div>
@@ -228,7 +228,7 @@ export default async function TopicsPage() {
                 {/* Related articles */}
                 {relatedArticles.length > 0 && (
                   <div className="border-t border-[var(--line)] px-5 py-3 bg-[var(--paper)]/50">
-                    <div className="text-xs font-medium text-gray-500 mb-2">相关报道</div>
+                    <div className="text-xs font-medium text-[var(--muted)] mb-2">相关报道</div>
                     <ul className="space-y-1.5">
                       {relatedArticles.slice(0, 6).map(article => (
                         <li key={article.id}>
@@ -239,11 +239,11 @@ export default async function TopicsPage() {
                             <span className="w-1 h-1 rounded-full bg-[var(--muted)] group-hover:bg-[var(--brand)] flex-shrink-0" />
                             <span className="truncate">{article.title}</span>
                             {article.score != null && (
-                              <span className="text-xs text-gray-400 flex-shrink-0">
+                              <span className="text-xs text-[var(--muted)] flex-shrink-0">
                                 {Math.round(article.score)}分
                               </span>
                             )}
-                            <span className="text-xs text-gray-400 flex-shrink-0 ml-auto hidden sm:inline">
+                            <span className="text-xs text-[var(--muted)] flex-shrink-0 ml-auto hidden sm:inline">
                               {article.source_name}
                             </span>
                           </Link>
@@ -251,7 +251,7 @@ export default async function TopicsPage() {
                       ))}
                     </ul>
                     {cluster.related_count > 6 && (
-                      <div className="mt-2 text-xs text-gray-400">
+                      <div className="mt-2 text-xs text-[var(--muted)]">
                         还有 {cluster.related_count - 6} 篇相关报道...
                       </div>
                     )}

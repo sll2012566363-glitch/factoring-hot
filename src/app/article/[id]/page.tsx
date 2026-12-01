@@ -7,6 +7,7 @@ import { fetchArticleContent } from '@/lib/article-content';
 import { assessContentQuality, contentQualityFields } from '@/lib/content-quality';
 import { formatRelativeTime, formatDateSafe } from '@/lib/date-utils';
 import AppShell from '@/components/AppShell';
+import { cleanDisplayTitle } from '@/lib/display-title';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -74,6 +75,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+/** 五维固定顺序，避免 JSON 键序导致分数条顺序漂移 */
+const DIM_ORDER = ['frontier', 'industry_model', 'regulatory', 'dispute', 'normative'] as const;
+
 export default async function ArticleDetailPage({ params }: PageProps) {
   const { id } = await params;
   const article = await getArticle(id);
@@ -111,12 +115,13 @@ export default async function ArticleDetailPage({ params }: PageProps) {
   const isFullContent = contentQuality.tier === 'full';
 
   // ── 摘要：三层优先级 ──
+  // 全文已收录时不再单独出导语，否则 Lead 与正文首段重复；AI 摘要例外（它是提炼而非摘抄）
   let excerpt = '';
   if (article.scoring_method === 'llm' && article.excerpt && article.excerpt.length > 10) {
     excerpt = article.excerpt;
-  } else if (content && content.length > 30) {
+  } else if (!isFullContent && content && content.length > 30) {
     excerpt = extractExcerptFromContent(content);
-  } else if (article.excerpt) {
+  } else if (!isFullContent && article.excerpt) {
     excerpt = article.excerpt;
   }
 
@@ -138,25 +143,25 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           {article.score != null && (
             <span className="feed-item-score">{Math.round(article.score)} 分</span>
           )}
-          <time className="text-xs text-gray-400" dateTime={article.pub_date}>
+          <time className="text-xs text-[var(--muted)]" dateTime={article.pub_date}>
             {formatDate(pubDate)}
           </time>
           {formatRelativeTime(article.pub_date) && (
-            <span className="text-xs text-gray-400">· {formatRelativeTime(article.pub_date)}</span>
+            <span className="text-xs text-[var(--muted)]">· {formatRelativeTime(article.pub_date)}</span>
           )}
           {article.scoring_method && (
             <>
-              <span className="text-xs text-gray-300 dark:text-gray-600">|</span>
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-[var(--line)]">|</span>
+              <span className="text-xs text-[var(--muted)]">
                 {article.scoring_method === 'llm' ? 'AI 评分' : '规则评分'}
               </span>
             </>
           )}
         </div>
-        <h1 className="article-title">{article.title}</h1>
+        <h1 className="article-title">{cleanDisplayTitle(article.title)}</h1>
 
         {/* AI Selection Reason */}
-        {article.ai_reason && (
+        {article.ai_reason && article.scoring_method !== 'rule' && (
           <div className="article-reason">
             <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
@@ -172,7 +177,10 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         {/* Score dimensions */}
         {article.score_dimensions && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 my-6">
-            {Object.entries(article.score_dimensions as Record<string, number>).map(([dim, val]) => {
+            {DIM_ORDER
+              .map((dim) => [dim, (article.score_dimensions as Record<string, number>)[dim]] as const)
+              .filter(([, val]) => typeof val === 'number')
+              .map(([dim, val]) => {
               const labels: Record<string, string> = {
                 frontier: '前沿解读', industry_model: '行业模式',
                 regulatory: '监管动态', dispute: '争议解决', normative: '规范文件',
@@ -189,7 +197,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         )}
 
         {/* Content — 优先渲染HTML，降级为纯文本 */}
-        {isFullContent && <div className="flex items-center gap-3 mb-4 mt-8"><span className="text-xs text-[var(--muted)] tracking-widest">内容原文 · 已收录全文</span><div className="flex-1 border-t border-[var(--line)]" /></div>}
+        {isFullContent && <div className="mt-9 mb-5 pb-2 border-b border-[var(--line)] text-xs text-[var(--muted)] tracking-widest">内容原文 · 已收录全文</div>}
         {isFullContent && contentHtml ? (
           <div className="article-content">
             <article
@@ -199,7 +207,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           </div>
         ) : isFullContent && content && content.length > 20 ? (
           <div className="article-content">
-            <div className="text-gray-700 dark:text-gray-300 dark:text-gray-600 leading-7 text-[15px] space-y-4">
+            <div className="text-[var(--ink)] leading-7 text-[15px] space-y-4">
               {content.split(/(?<=[。！？\n])\s*/).filter((p: string) => p.trim().length > 5).map((para: string, i: number) => (
                 <p key={i} className="indent-8">{para.trim()}</p>
               ))}
@@ -215,7 +223,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         {/* Actions */}
         <div className="mt-8 border-t border-[var(--line)] pt-6">
           <div className="flex items-center justify-between">
-            <div className="text-xs text-gray-400">来源：{article.source_name}</div>
+            <div className="text-xs text-[var(--muted)]">来源：{article.source_name}</div>
             <div className="flex items-center gap-3">
               <Link href="/" className="soft-button">返回精选</Link>
               <a href={`https://github.com/sll2012566363-glitch/factoring-hot/issues/new?title=${encodeURIComponent(`正文质量反馈：${article.title}`)}`} target="_blank" rel="noopener noreferrer" className="soft-button">反馈正文问题</a>

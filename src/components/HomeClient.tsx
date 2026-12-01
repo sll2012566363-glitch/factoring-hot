@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import DateGroup from '@/components/DateGroup';
 import { Article, EventCluster } from '@/types';
+import { cleanDisplayTitle } from '@/lib/display-title';
 
 const sections = [
   { id: 'frontier', name: '深度解读' },
@@ -92,7 +93,7 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
         <h2>每天五分钟，<br />掌握行业变量。</h2>
         <p>只保留与保理、应收账款和供应链金融真正有关的信号。</p>
       </section>
-      {focus && <section className="rail-card"><span className="rail-kicker">当前焦点</span><Link href={`/article/${focus.id}`} className="block mt-3 text-[13px] font-semibold leading-6 hover:text-[var(--brand)]">{focus.title}</Link><p className="mt-2">{focus.source_name} · {Math.round(focus.score || 0)} 分</p></section>}
+      {focus && <section className="rail-card"><span className="rail-kicker">当前焦点</span><Link href={`/article/${focus.id}`} className="block mt-3 text-[13px] font-semibold leading-6 hover:text-[var(--brand)]">{cleanDisplayTitle(focus.title)}</Link><p className="mt-2">{focus.source_name} · {Math.round(focus.score || 0)} 分</p></section>}
       <section className="rail-card"><span className="rail-kicker">继续阅读</span><Link href="/topics" className="rail-link">查看多信源热点 <ArrowUpRight size={14} /></Link><Link href="/report" className="rail-link">阅读今日行业日报 <ArrowUpRight size={14} /></Link></section>
     </>
   );
@@ -115,8 +116,8 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
 
       {focus && <section className="hero-focus">
         <span className="hero-focus-label"><Sparkles size={14} /> 今日行业焦点</span>
-        <h2><Link href={`/article/${focus.id}`}>{focus.title}</Link></h2>
-        <p>{focus.ai_reason || focus.excerpt || focus.content || '多源行业信息正在持续汇集。'}</p>
+        <h2><Link href={`/article/${focus.id}`}>{cleanDisplayTitle(focus.title)}</Link></h2>
+        <p>{(focus.scoring_method === 'rule' ? null : focus.ai_reason) || focus.excerpt || focus.content || '多源行业信息正在持续汇集。'}</p>
         <div className="hero-focus-meta"><span><strong>{focus.source_name}</strong></span><span>{Math.round(focus.score || 0)} 分关注度</span><Link href={`/article/${focus.id}`}>查看解读 <ArrowUpRight size={13} /></Link></div>
       </section>}
 
@@ -131,7 +132,7 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
               <article className="event-card" key={ev.id}>
                 <div className="event-card-top">
                   <span className="event-badge">{ev.source_count} 家报道</span>
-                  {ev.max_score != null && <span className="event-card-score">{Math.round(ev.max_score)} 分</span>}
+                  {ev.max_score != null && ev.max_score > 0 && <span className="event-card-score">{Math.round(ev.max_score)} 分</span>}
                 </div>
                 <h3><Link href={ev.primary_article_id ? `/article/${ev.primary_article_id}` : '/topics'}>{ev.primary_title}</Link></h3>
                 <div className="event-card-foot"><span>{ev.cluster_date} · 多信源交叉印证</span><Link href="/topics" aria-label="查看事件详情"><ArrowUpRight size={13} /></Link></div>

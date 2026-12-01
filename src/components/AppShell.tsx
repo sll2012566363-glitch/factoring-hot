@@ -34,6 +34,41 @@ function DefaultRail() {
   );
 }
 
+function SiteFoot() {
+  return (
+    <footer className="site-foot">
+      <div className="wrap">
+        <div className="foot-inner">
+          <div className="foot-col">
+            <p className="foot-title">关于本站</p>
+            <p>聚焦保理、供应链金融与融资租赁的行业情报站，基于监管、协会、交易所与专业媒体等多路公开信源持续整理。</p>
+            <p>AI 仅参与筛选与索引，结论以原文为准。</p>
+          </div>
+          <div className="foot-col">
+            <p className="foot-title">栏目</p>
+            <ul className="foot-links">
+              <li><Link href="/">编辑精选</Link></li>
+              <li><Link href="/all">实时动态</Link></li>
+              <li><Link href="/topics">主题追踪</Link></li>
+              <li><Link href="/report">行业日报</Link></li>
+              <li><Link href="/archive">报告归档</Link></li>
+            </ul>
+          </div>
+          <div className="foot-col">
+            <p className="foot-title">接入与反馈</p>
+            <ul className="foot-links">
+              <li><Link href="/agent">RSS / API 与 Agent 接入</Link></li>
+              <li><Link href="/feedback">反馈与纠错</Link></li>
+              <li><Link href="/changelog">更新日志</Link></li>
+            </ul>
+          </div>
+        </div>
+        <p className="copyright">© 2026 保理 HOT · 保理与供应链金融资讯平台 · 内容来自公开信源，版权归原作者所有</p>
+      </div>
+    </footer>
+  );
+}
+
 export default function AppShell({ children, rail, railAfter, wide = false }: AppShellProps) {
   return (
     <div className="app-shell">
@@ -42,6 +77,7 @@ export default function AppShell({ children, rail, railAfter, wide = false }: Ap
         <main className="app-main">{children}</main>
         <aside className="app-rail">{rail ?? <DefaultRail />}{railAfter}</aside>
       </div>
+      <SiteFoot />
     </div>
   );
 }

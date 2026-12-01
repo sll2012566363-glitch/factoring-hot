@@ -74,12 +74,12 @@ function ArchiveSection({ title, eyebrow, items }: { title: string; eyebrow: str
                 <h3 className="text-sm font-semibold leading-6 text-[var(--ink)] transition group-hover:text-[var(--brand)]">{item.title}</h3>
                 <p className="mt-1 text-xs text-[var(--muted)]">{item.subtitle}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-[var(--soft)] px-2.5 py-1 text-xs text-[var(--muted)]">{item.count} 篇</span>
+              <span className="shrink-0 bg-[var(--soft)] px-2.5 py-1 text-xs text-[var(--muted)]">{item.count} 篇</span>
             </Link>
           ))}
         </div>
       ) : (
-        <p className="mt-5 rounded-xl border border-dashed border-[var(--line)] py-8 text-center text-sm text-[var(--muted)]">暂无报告</p>
+        <p className="mt-5 border border-dashed border-[var(--line)] py-8 text-center text-sm text-[var(--muted)]">暂无报告</p>
       )}
     </section>
   );

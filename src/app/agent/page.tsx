@@ -25,7 +25,7 @@ const CATEGORIES = [
 
 function Code({ children }: { children: string }) {
   return (
-    <code className="block bg-gray-50 border border-gray-200 rounded-md px-3 py-2 font-mono text-xs text-gray-700 overflow-x-auto whitespace-pre">
+    <code className="block bg-[var(--bg-2)] border border-[var(--line)] px-3 py-2 font-mono text-xs text-[var(--ink-2)] overflow-x-auto whitespace-pre">
       {children}
     </code>
   );
@@ -59,9 +59,9 @@ export default function AgentPage() {
               <table className="w-full text-sm">
                 <tbody>
                   {RSS_FEEDS.map(f => (
-                    <tr key={f.path} className="border-t border-gray-100 first:border-t-0">
-                      <td className="py-2 pr-4 font-mono text-xs text-blue-600 whitespace-nowrap">{f.path}</td>
-                      <td className="py-2 text-gray-600">{f.desc}</td>
+                    <tr key={f.path} className="border-t border-[var(--line)] first:border-t-0">
+                      <td className="py-2 pr-4 font-mono text-xs text-[var(--navy)] whitespace-nowrap">{f.path}</td>
+                      <td className="py-2 text-[var(--ink-2)]">{f.desc}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -78,22 +78,22 @@ export default function AgentPage() {
               <table className="w-full text-sm">
                 <tbody>
                   {ENDPOINTS.map(e => (
-                    <tr key={e.path} className="border-t border-gray-100 first:border-t-0">
+                    <tr key={e.path} className="border-t border-[var(--line)] first:border-t-0">
                       <td className="py-2 pr-3 whitespace-nowrap">
-                        <span className="text-[11px] font-mono text-gray-400 mr-1.5">{e.method}</span>
-                        <span className="font-mono text-xs text-blue-600">{e.path}</span>
+                        <span className="text-[11px] font-mono text-[var(--muted)] mr-1.5">{e.method}</span>
+                        <span className="font-mono text-xs text-[var(--navy)]">{e.path}</span>
                       </td>
-                      <td className="py-2 text-gray-600">{e.desc}</td>
+                      <td className="py-2 text-[var(--ink-2)]">{e.desc}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-gray-500 mt-3">
+            <p className="text-xs text-[var(--muted)] mt-3">
               完整参数说明见{' '}
-              <a href="/SKILL.md" className="text-blue-600 hover:underline">/SKILL.md</a>
+              <a href="/SKILL.md" className="text-[var(--navy)] hover:underline">/SKILL.md</a>
               {' '}或调用{' '}
-              <a href="/api/public/version" className="text-blue-600 hover:underline">/api/public/version</a>
+              <a href="/api/public/version" className="text-[var(--navy)] hover:underline">/api/public/version</a>
               {' '}获取机器可读索引。
             </p>
           </section>
@@ -102,13 +102,13 @@ export default function AgentPage() {
           <section className="surface p-5">
             <h2 className="section-title mb-3">五分类 / 五维度</h2>
             <p className="text-sm text-[var(--muted)] mb-3">
-              article 的 <code className="text-xs bg-gray-50 border border-gray-200 rounded px-1 py-0.5">category</code> 字段，
+              article 的 <code className="text-xs bg-[var(--bg-2)] border border-[var(--line)] px-1 py-0.5">category</code> 字段，
               也是评分体系的五个维度，每维度 0–20 分，总分 0–100：
             </p>
             <div className="flex flex-wrap gap-2">
               {CATEGORIES.map(c => (
-                <span key={c.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-blue-50 text-blue-700">
-                  <span className="font-mono text-[10px] text-blue-400">{c.id}</span>
+                <span key={c.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[var(--navy-soft)] text-[var(--navy)]">
+                  <span className="font-mono text-[10px] text-[var(--ink-2)]">{c.id}</span>
                   {c.name}
                 </span>
               ))}
@@ -116,9 +116,9 @@ export default function AgentPage() {
           </section>
 
           {/* Usage notes */}
-          <section className="bg-amber-50 border border-amber-200 rounded-lg p-5">
-            <h2 className="text-sm font-semibold text-amber-900 mb-2">使用须知</h2>
-            <ul className="text-sm text-amber-800 space-y-1 list-disc list-inside">
+          <section className="bg-[var(--gold-soft)] border border-[var(--gold)] p-5">
+            <h2 className="text-sm font-semibold text-[var(--ink)] mb-2">使用须知</h2>
+            <ul className="text-sm text-[var(--ink-2)] space-y-1 list-disc list-inside">
               <li>摘要与推荐理由由 LLM 生成，引用前请用 <code className="text-xs">url</code> 字段回原文核对</li>
               <li>限流 60 次/分钟/IP，超出返回 429，请合理控制轮询频率</li>
               <li>接口当前免费公开，无 SLA 保证，生产环境依赖请自行做好容错</li>
