@@ -526,6 +526,38 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 }
 
 /* ── 响应式 ───────────────────────────────────────────── */
+/* ── 云端 AI 速读 ─────────────────────────────────────── */
+.ai-brief{margin-top:18px;padding:16px 18px;background:var(--bg-2);border-left:3px solid var(--navy)}
+.ai-brief-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ai-brief-head button{
+  padding:7px 14px;border:1px solid var(--navy);background:var(--navy);color:#fff;
+  font-size:13px;cursor:pointer;
+}
+.ai-brief-head button:hover{background:var(--navy-2)}
+.ai-brief-head button:disabled{opacity:.6;cursor:wait}
+.ai-brief-hint{margin:9px 0 0;font-size:12.5px;line-height:1.75;color:var(--muted)}
+.ai-brief-text{
+  margin:12px 0 0;padding:12px 14px;background:var(--bg);border:1px solid var(--line);
+  font-family:var(--serif);font-size:15px;line-height:1.9;color:var(--ink);white-space:pre-wrap;
+}
+.ai-brief-error{margin:10px 0 0;font-size:13px;color:var(--red)}
+
+/* ── 云端反馈表单 ─────────────────────────────────────── */
+.fb-form{display:flex;flex-direction:column;gap:16px;margin-top:20px}
+.fb-field{display:flex;flex-direction:column;gap:6px}
+.fb-field > span{font-size:12px;letter-spacing:.08em;color:var(--gold);font-weight:600}
+.fb-field em{color:var(--red);font-style:normal}
+.fb-field select,.fb-field textarea,.fb-field input{
+  width:100%;padding:10px 12px;border:1px solid var(--line);
+  background:var(--bg-2);color:var(--ink);font-size:14px;line-height:1.7;outline:none;
+}
+.fb-field textarea{resize:vertical;min-height:110px}
+.fb-field select:focus,.fb-field textarea:focus,.fb-field input:focus{border-color:var(--navy);background:var(--bg)}
+.fb-actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+.fb-actions .primary-button:disabled{opacity:.6;cursor:wait}
+.fb-ok{font-size:13px;color:var(--navy)}
+.fb-err{font-size:13px;color:var(--red)}
+
 /* ── 报告（日报 / 周度复盘 / 月度观察）────────────────────
    与全站同一套语法：白底 + 1px 分隔线 + 衬线标题 + 零圆角。
    层次靠「红竖条 / 金铜竖条 / 藏青竖条」三种色标区分，不用填充色块。 */

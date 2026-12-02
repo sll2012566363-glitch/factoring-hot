@@ -7,6 +7,7 @@ import { fetchArticleContent } from '@/lib/article-content';
 import { assessContentQuality, contentQualityFields } from '@/lib/content-quality';
 import { formatRelativeTime, formatDateSafe } from '@/lib/date-utils';
 import AppShell from '@/components/AppShell';
+import AiBrief from '@/components/AiBrief';
 import { cleanDisplayTitle } from '@/lib/display-title';
 
 const supabase = createClient(
@@ -172,6 +173,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
         {/* Excerpt */}
         {excerpt && <p className="article-lead">{excerpt}</p>}
+        <AiBrief title={cleanDisplayTitle(article.title)} content={content || ''} />
         </header>
 
         {/* Score dimensions */}

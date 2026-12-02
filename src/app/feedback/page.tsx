@@ -1,13 +1,6 @@
 import AppShell from '@/components/AppShell';
-
-const REASONS = [
-  '信源该收录但没收录 / 该下架但还在抓',
-  '文章分类或评分明显不准',
-  '站内正文不完整、标题与正文不符或正文混入导航广告',
-  '话题聚类把不相关的文章聚到一起了',
-  '日报 / 周报 / 月刊生成有问题',
-  '其他 bug 或建议',
-];
+import FeedbackForm from '@/components/FeedbackForm';
+import { FEEDBACK_REASONS as REASONS } from '@/lib/feedback-reasons';
 
 export default function FeedbackPage() {
   return (
@@ -30,6 +23,8 @@ export default function FeedbackPage() {
           </ul>
         </section>
 
+        <FeedbackForm />
+        <div className="mt-4" id="github-issue">
         <a
           href="https://github.com/sll2012566363-glitch/factoring-hot/issues"
           target="_blank"
@@ -41,6 +36,7 @@ export default function FeedbackPage() {
           </svg>
           在 GitHub 提 Issue
         </a>
+        </div>
     </AppShell>
   );
 }
