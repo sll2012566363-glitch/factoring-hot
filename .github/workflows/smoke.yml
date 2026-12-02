@@ -36,6 +36,12 @@ jobs:
           curl -s --max-time 30 "$BASE/api/public/items?mode=all&take=3" \
             | python3 -c "import sys,json;d=json.load(sys.stdin);print('total=',d.get('total'),'tiers=',sorted({i.get('reviewTier') for i in d.get('items',[])}))"
 
+          echo "--- 主题追踪应归类出多个议题 ---"
+          issues=$( (grep -oE 'class="issue-card"' "/tmp/page_topics.html" || true) | wc -l | tr -d ' ')
+          hot=$( (grep -oE '多信源热点' "/tmp/page_topics.html" || true) | wc -l | tr -d ' ')
+          echo "议题卡片=$issues 热点区块=$hot"
+          [ "$issues" -ge 3 ] || FAIL=1
+
           echo "--- 报告正文抽样 ---"
           grep -oE "共收录[0-9]+篇[^<]{0,12}" "/tmp/page_report.html" | head -3 || true
 
