@@ -1,8 +1,9 @@
 'use client';
 
 import { Article, DailyReport, ReportSection } from '@/types';
-import { cleanDisplayTitle, cleanInlineText } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt, cleanInlineText } from '@/lib/display-title';
 import { toTierScore } from '@/lib/score-tier';
+import { isHiddenSection, visibleArticles } from '@/lib/report-visibility';
 
 type DailySection = ReportSection & { tier?: string; signals?: string[] };
 
@@ -21,15 +22,15 @@ function ReportSectionView({ section }: { section: DailySection }) {
       </section>
     );
   }
+  // 待复核线索是编辑部内部队列，不对外展示。历史报告里的这类段落一律跳过。
+  if (isHiddenSection(section)) return null;
   if (!articles.length) return null;
 
   const meta = id === 'must_read'
-    ? { eyebrow: "EDITOR'S PICK", note: '终审入选、正文可读、至少具备两类行业价值信号' }
-    : id === 'review_signals' || id === 'source_signals'
-      ? { eyebrow: 'REVIEW SIGNALS', note: '正文已可读，但尚未完成最终评分；保留供研究人员复核' }
-      : id === 'recent_highlights'
-        ? { eyebrow: 'LAST 7 DAYS', note: '今日样本不足时保留的近期终审可读内容' }
-        : { eyebrow: 'INDUSTRY UPDATES', note: '已完成终审的行业资讯，点击查看原文' };
+    ? { eyebrow: "EDITOR'S PICK", note: '正文可读、至少具备两类行业价值信号' }
+    : id === 'recent_highlights'
+      ? { eyebrow: 'LAST 7 DAYS', note: '今日样本不足时保留的近期可读内容' }
+      : { eyebrow: 'INDUSTRY UPDATES', note: '行业资讯，点击查看原文' };
 
   return (
     <section className="rpt-block">
@@ -50,11 +51,11 @@ function ReportSectionView({ section }: { section: DailySection }) {
               <span className="rpt-meta">
                 <span>{article.source_name}</span>
                 {article.pub_date && <span>{String(article.pub_date).slice(0, 10)}</span>}
-                {id !== 'source_signals' && toTierScore(article.score) !== null && (
+                {toTierScore(article.score) !== null && (
                   <span className="rpt-meta-score">{toTierScore(article.score)} 分</span>
                 )}
               </span>
-              {article.excerpt && <span className="rpt-excerpt" style={{ display: 'block' }}>{cleanInlineText(article.excerpt)}</span>}
+              {article.excerpt && <span className="rpt-excerpt" style={{ display: 'block' }}>{cleanExcerpt(article.excerpt)}</span>}
             </span>
           </a>
         ))}
@@ -72,8 +73,8 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
   if (!report) {
     return (
       <div className="rpt-empty">
-        <p>今日日报尚未生成</p>
-        <p>系统完成筛选后会自动生成；不以泛财经内容凑数。</p>
+        <p>今日日报将于 18:00 出刊</p>
+        <p>每日 18:00 更新，回到本页即可查看。</p>
       </div>
     );
   }
@@ -81,7 +82,6 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
   const selectedCount = report.sections
     .filter(section => section.id === 'must_read' || section.id === 'industry_updates')
     .reduce((sum, section) => sum + (articlesBySection[section.id] || section.articles || []).length, 0);
-  const reviewCount = (articlesBySection.review_signals || report.sections.find(section => section.id === 'review_signals')?.articles || []).length;
   const reportArticles = report.sections.flatMap(section => section.articles || []);
   const beijingDate = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
   const todayCount = reportArticles.filter(article => article.pub_date && beijingDate(article.pub_date) === report.report_date).length;
@@ -96,8 +96,7 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
           <span>本期展示 {report.total_articles} 篇</span>
           <span>今日新增 {todayCount} 篇</span>
           {recentCount ? <span>近期精选 {recentCount} 篇</span> : null}
-          <span>终审精选 {selectedCount} 篇</span>
-          {reviewCount ? <span>待复核 {reviewCount} 篇</span> : null}
+          <span>精选 {selectedCount} 篇</span>
           <span>
             {report.is_stale
               ? `当前展示 ${report.report_date} 的最近一期${report.pending_publish_at ? '（今日日报 18:00 出刊）' : ''}`
@@ -112,10 +111,12 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
         )}
       </header>
 
-      {report.sections.map((section) => (
+      {report.sections
+        .filter((section) => !isHiddenSection(section))
+        .map((section) => (
         <ReportSectionView
           key={section.id}
-          section={{ ...section, articles: articlesBySection[section.id] || section.articles || [] }}
+          section={{ ...section, articles: visibleArticles(articlesBySection[section.id] || section.articles || []) }}
         />
       ))}
     </article>

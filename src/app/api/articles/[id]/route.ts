@@ -21,7 +21,8 @@ export async function GET(
     .select('id, title, link, excerpt, content, content_html, cover_image, source_name, category, score, score_dimensions, pub_date, ai_reason, scoring_method, event_id, event_title, created_at, status, is_selected, content_quality')
     .eq('id', id)
     .eq('pre_filtered', true)
-    .in('status', ['selected', 'pending'])
+    .eq('status', 'selected')
+    .eq('is_selected', true)
     .eq('content_quality', 'full')
     .single();
   
@@ -29,5 +30,5 @@ export async function GET(
     return NextResponse.json({ error: 'Article not found' }, { status: 404 });
   }
   
-  return NextResponse.json({ ...article, reviewTier: article.is_selected ? 'selected' : 'signal', contentQuality: assessContentQuality(article) });
+  return NextResponse.json({ ...article, reviewTier: 'selected', contentQuality: assessContentQuality(article) });
 }

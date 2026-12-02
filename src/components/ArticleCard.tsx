@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { Article } from '@/types';
 import { formatDateSafe, formatRelativeTime } from '@/lib/date-utils';
-import { cleanDisplayTitle } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 import { toTierScore } from '@/lib/score-tier';
 
 export default function ArticleCard({ article, categoryName }: { article: Article; categoryName?: string }) {
@@ -23,6 +23,27 @@ export default function ArticleCard({ article, categoryName }: { article: Articl
     ? relative
     : (formatDateSafe(displayTs).match(/(\d{2}:\d{2})/)?.[1] || formatDateSafe(displayTs));
   const precise = `${formatDateSafe(displayTs)}${article.created_at && article.pub_date ? ` · 原文 ${formatDateSafe(article.pub_date)}` : ''}`;
-  const isSignal = article.review_tier === 'signal' || article.is_selected === false;
-  return <article className="feed-item"><time className="feed-item-time" dateTime={article.created_at || article.pub_date} title={precise}>{time}</time><div className="feed-item-main"><div className="feed-item-meta"><span>{article.source_name}</span><span className="content-proof">全文已收录</span>{isSignal && <span className="review-meta">待复核</span>}{score !== null ? <><span>·</span><span className="feed-item-score">{score}</span></> : <><span>·</span><span>待 AI 评估</span></>}</div><h3><Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link></h3>{(article.excerpt || article.content) && <p className="feed-item-summary">{article.excerpt || article.content}</p>}<div className="feed-item-bottom">{categoryName && <span className="feed-tag">{categoryName}</span>}{isSignal && <span className="feed-tag review-tag">待复核线索</span>}{article.ai_reason && article.scoring_method !== 'rule' && <span className="feed-reason">推荐理由：{article.ai_reason}</span>}<a href={article.link} target="_blank" rel="noopener noreferrer" className="feed-external" title="查看原文"><ArrowUpRight size={15} /></a></div></div></article>;
+  // 站点只发布终审内容，卡片上不再出现"待复核/待 AI 评估"这类内部流程状态。
+  const hasBody = Boolean(article.content);
+  // 摘要里常混着来源站点的"发表时间/文章来源/浏览次数"表头，展示前切掉。
+  const summary = cleanExcerpt(article.excerpt || article.content);
+  return (
+    <article className="feed-item">
+      <time className="feed-item-time" dateTime={displayTs} title={precise}>{time}</time>
+      <div className="feed-item-main">
+        <div className="feed-item-meta">
+          <span>{article.source_name}</span>
+          {hasBody && <span className="content-proof">全文已收录</span>}
+          {score !== null && <><span>·</span><span className="feed-item-score">{score}</span></>}
+        </div>
+        <h3><Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link></h3>
+        {summary && <p className="feed-item-summary">{summary}</p>}
+        <div className="feed-item-bottom">
+          {categoryName && <span className="feed-tag">{categoryName}</span>}
+          {article.ai_reason && article.scoring_method !== 'rule' && <span className="feed-reason">推荐理由：{article.ai_reason}</span>}
+          <a href={article.link} target="_blank" rel="noopener noreferrer" className="feed-external" title="查看原文"><ArrowUpRight size={15} /></a>
+        </div>
+      </div>
+    </article>
+  );
 }

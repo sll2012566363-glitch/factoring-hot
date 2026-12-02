@@ -11,7 +11,7 @@ import AiBrief from '@/components/AiBrief';
 import ViewTracker from '@/components/article/ViewTracker';
 import ArticleActions from '@/components/article/ArticleActions';
 import { TIER_LABELS, tierName, toTierScore } from '@/lib/score-tier';
-import { cleanDisplayTitle } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -55,7 +55,9 @@ const getArticle = cache(async (id: string) => {
     .select('*')
     .eq('id', id)
     .eq('pre_filtered', true)
-    .in('status', ['selected', 'pending'])
+    // 只发布终审通过的文章；待复核（pending）留在后台队列，前台一律 404。
+    .eq('status', 'selected')
+    .eq('is_selected', true)
     .eq('content_quality', 'full')
     .single();
   return error ? null : data;
@@ -64,8 +66,10 @@ const getArticle = cache(async (id: string) => {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
   const article = await getArticle(id);
-  if (!article) return { title: '文章不存在 · 保理热榜' };
-  const description = (article.excerpt || article.content || '').substring(0, 120);
+  // 在这里就判定不存在并抛 notFound()：body 开始流式输出后再调就改不了响应码，
+  // 页面会显示"页面不存在"但 HTTP 状态是 200（软 404，对抓取不友好）。
+  if (!article) notFound();
+  const description = cleanExcerpt(article.excerpt || article.content || '').substring(0, 120);
   const cover = (article as any).cover_image || undefined;
   return {
     title: `${article.title} · 保理热榜`,
@@ -122,11 +126,11 @@ export default async function ArticleDetailPage({ params }: PageProps) {
   // 全文已收录时不再单独出导语，否则 Lead 与正文首段重复；AI 摘要例外（它是提炼而非摘抄）
   let excerpt = '';
   if (article.scoring_method === 'llm' && article.excerpt && article.excerpt.length > 10) {
-    excerpt = article.excerpt;
+    excerpt = cleanExcerpt(article.excerpt);
   } else if (!isFullContent && content && content.length > 30) {
     excerpt = extractExcerptFromContent(content);
   } else if (!isFullContent && article.excerpt) {
-    excerpt = article.excerpt;
+    excerpt = cleanExcerpt(article.excerpt);
   }
 
   const pubDate = new Date(article.pub_date);
@@ -147,7 +151,6 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         <div className="article-source">
           <Link href="/" className="soft-button">返回精选</Link>
           <span className="feed-tag">{sectionName}</span>
-          {article.status === 'pending' && <span className="feed-tag review-tag">待复核线索</span>}
           <span>{article.source_name}</span>
           {toTierScore(article.score) !== null && (
             <span className="feed-item-score" title={TIER_LABELS[toTierScore(article.score)!].desc}>

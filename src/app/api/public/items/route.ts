@@ -41,7 +41,7 @@ function toPublicItem(a: any, quality: ReturnType<typeof assessContentQuality>) 
     scoreDimensions: a.score_dimensions || null,
     scoringMethod: a.scoring_method || null,
     selected: a.is_selected ?? false,
-    reviewTier: a.is_selected ? 'selected' : 'signal',
+    reviewTier: 'selected',
     eventId: a.event_id || null,
     eventTitle: a.event_title || null,
     contentTier: quality.tier,
@@ -122,13 +122,9 @@ export async function GET(request: NextRequest) {
     query = query.limit(take + 1);
   }
 
-  // Mode filter. "all" means all relevant, complete-text records; it can
-  // include pending records that are usable in the live research library.
-  if (mode === 'selected') {
-    query = query.eq('status', 'selected').eq('is_selected', true);
-  } else {
-    query = query.in('status', ['selected', 'pending']).eq('content_quality', 'full');
-  }
+  // 对外只提供终审通过的文章。待复核（pending）是编辑部内部队列，
+  // 不通过任何公开接口暴露；mode=all 只放宽到"全部终审通过的有正文文章"。
+  query = query.eq('status', 'selected').eq('is_selected', true).eq('content_quality', 'full');
   // Category filter
   if (category) {
     query = query.eq('category', category);

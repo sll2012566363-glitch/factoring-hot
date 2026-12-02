@@ -18,7 +18,7 @@ const HOME_LIMIT = 120;
 async function getArticles(): Promise<{ full: Article[]; sourceOnly: Article[]; lastFetchedAt: string | null; events: EventCluster[] }> {
   // 保理是垂直行业，多源事件天然稀疏（一天可能仅 1-2 件），故不限制天数：
   // 取最近的多源事件，卡片上标注事件日期，不承诺"今日"。
-  const [{ data: selected, error }, { data: pending }, { data: sources }, { data: clusters }] = await Promise.all([
+  const [{ data: selected, error }, { data: sources }, { data: clusters }] = await Promise.all([
     supabase
     .from('articles')
     .select(
@@ -33,13 +33,6 @@ async function getArticles(): Promise<{ full: Article[]; sourceOnly: Article[]; 
     .order('pub_date', { ascending: false })
     .order('score', { ascending: false })
     .limit(HOME_LIMIT),
-    supabase
-    .from('articles')
-    .select('id, title, link, excerpt, content, content_html, source_name, category, score, pub_date, created_at, ai_reason, scoring_method, cover_image')
-    .eq('pre_filtered', true)
-    .eq('status', 'pending')
-    .order('pub_date', { ascending: false })
-    .limit(24),
     supabase.from('sources').select('last_fetched_at').eq('active', true).not('last_fetched_at', 'is', null).order('last_fetched_at', { ascending: false }).limit(1),
     supabase
     .from('topic_clusters')
@@ -52,13 +45,15 @@ async function getArticles(): Promise<{ full: Article[]; sourceOnly: Article[]; 
 
   const events = ((clusters || []) as EventCluster[]).slice(0, 6);
   if (error || !selected) return { full: [], sourceOnly: [], lastFetchedAt: sources?.[0]?.last_fetched_at || null, events };
+  // 对外站点只展示终审通过的文章。待复核（pending）留在编辑部后台，
+  // 不再以"待复核线索"的身份混进信息流。
   const partitioned = partitionByContentQuality(selected as Article[]);
   const slim = (items: Article[]) => items.map((a) => ({
     ...a,
     content: a.content ? a.content.substring(0, 180) : a.content,
     content_html: undefined,
   })) as Article[];
-  return { full: slim(partitioned.full), sourceOnly: slim([...partitioned.sourceOnly, ...((pending || []) as Article[])]), lastFetchedAt: sources?.[0]?.last_fetched_at || null, events };
+  return { full: slim(partitioned.full), sourceOnly: slim(partitioned.sourceOnly), lastFetchedAt: sources?.[0]?.last_fetched_at || null, events };
 }
 
 export default async function Home() {

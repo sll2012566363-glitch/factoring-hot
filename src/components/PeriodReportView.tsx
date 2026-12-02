@@ -1,7 +1,8 @@
 'use client';
 
-import { cleanDisplayTitle, cleanInlineText } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt, cleanInlineText } from '@/lib/display-title';
 import { toTierScore } from '@/lib/score-tier';
+import { visibleArticles, visibleSubsections } from '@/lib/report-visibility';
 
 /** 五个板块的序号与色标：色标只用于竖条，不再用填充色块，保持报纸感。 */
 const SECTION_META: Record<string, { label: string; short: string; index: string }> = {
@@ -23,10 +24,10 @@ function dateRange(report: any) {
 }
 
 function sectionArticles(content: any): any[] {
-  return [
+  return visibleArticles([
     ...(content?.articles || []),
-    ...((content?.subsections || []).flatMap((section: any) => section.articles || [])),
-  ];
+    ...visibleSubsections(content?.subsections).flatMap((section: any) => section.articles || []),
+  ]);
 }
 
 function getSections(report: any) {
@@ -193,10 +194,10 @@ function MonthlySignals({ overview }: { overview: any }) {
 function SectionBlock({ id, meta, content, articles }: { id: string; meta: any; content: any; articles: any[] }) {
   const feature = articles[0];
   const remaining = articles.slice(1);
-  const subsections: any[] = content.subsections || [];
+  const subsections: any[] = visibleSubsections(content.subsections);
   const subIds = new Set(subsections.flatMap((sub: any) => (sub.articles || []).map((article: any) => article.id)));
   const rest = remaining.filter((article: any) => !subIds.has(article.id));
-  const summary = cleanInlineText(content.summary || content.intro || feature?.excerpt)
+  const summary = cleanInlineText(cleanExcerpt(content.summary || content.intro || feature?.excerpt))
     || `本期共收录 ${articles.length} 篇${meta.label}相关资讯，以下为重点内容。`;
 
   return (
@@ -254,7 +255,6 @@ function ArticleMeta({ article }: { article: any }) {
       {article.source_name && <span>{article.source_name}</span>}
       {article.pub_date && <span>{String(article.pub_date).slice(0, 10)}</span>}
       {toTierScore(article.score) !== null && <span className="rpt-meta-score">{toTierScore(article.score)} 分关注度</span>}
-      {article.review_tier === 'signal' && <span className="rpt-meta-score">待复核线索</span>}
     </span>
   );
 }

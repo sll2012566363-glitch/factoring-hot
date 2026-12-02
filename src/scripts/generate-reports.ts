@@ -17,10 +17,9 @@ const CATEGORIES = ['frontier', 'industry_model', 'regulatory', 'dispute', 'norm
 const DAILY_LIMITS = {
   mustRead: 3,
   industryUpdates: 15,
-  sourceSignals: 8,
 };
 
-function articleCard(a: any, reviewTier: 'selected' | 'signal' = 'selected') {
+function articleCard(a: any) {
   return {
     id: a.id,
     title: a.title,
@@ -31,7 +30,7 @@ function articleCard(a: any, reviewTier: 'selected' | 'signal' = 'selected') {
     excerpt: a.excerpt || (a.content || '').substring(0, 200),
     pub_date: a.pub_date,
     category: a.category,
-    review_tier: reviewTier,
+    review_tier: 'selected',
   };
 }
 
@@ -119,21 +118,21 @@ export async function generateDailyReport(dateStr?: string) {
   const priorDate = new Date(`${date}T00:00:00+08:00`);
   priorDate.setUTCDate(priorDate.getUTCDate() - 7);
   const recentStart = `${priorDate.toISOString().slice(0, 10)}T00:00:00+08:00`;
-  const [{ data: selectedRows, error }, { data: pendingRows, error: pendingError }, { data: recentRows, error: recentError }] = await Promise.all([
+  // 对外只发布终审通过的内容。待复核（pending）属于编辑部内部队列，
+  // 不进任何对外报告——读者看到"待复核线索"会以为站点没做完。
+  const [{ data: selectedRows, error }, { data: recentRows, error: recentError }] = await Promise.all([
     supabase.from('articles').select('*').gte('pub_date', startOfDay).lte('pub_date', endOfDay)
       .eq('pre_filtered', true).eq('status', 'selected').eq('is_selected', true).order('score', { ascending: false }),
-    supabase.from('articles').select('*').gte('pub_date', startOfDay).lte('pub_date', endOfDay)
-      .eq('pre_filtered', true).eq('status', 'pending').order('pub_date', { ascending: false }),
     supabase.from('articles').select('*').gte('pub_date', recentStart).lt('pub_date', startOfDay)
       .eq('pre_filtered', true).eq('status', 'selected').eq('is_selected', true).order('score', { ascending: false }).limit(5),
   ]);
 
-  if (error || pendingError || recentError || !selectedRows || !pendingRows || !recentRows) {
-    console.error('Failed to fetch articles:', error || pendingError || recentError);
-    throw error || pendingError || recentError || new Error('Failed to fetch daily report articles');
+  if (error || recentError || !selectedRows || !recentRows) {
+    console.error('Failed to fetch articles:', error || recentError);
+    throw error || recentError || new Error('Failed to fetch daily report articles');
   }
 
-  // 三层日报：全文强相关精选、已终审动态、待终审原文线索。
+  // 两层日报：全文强相关精选、已终审动态。当日不足时用近 7 日精选兜底。
   const selected = selectedRows.filter((a) => (a.score || 0) >= PUBLISH_MIN_SCORE && hasFullContent(a));
   let mustRead = selected.filter((a) => (a.score || 0) >= MUST_READ_MIN_SCORE).slice(0, DAILY_LIMITS.mustRead);
   let mustReadIds = new Set(mustRead.map((a) => a.id));
@@ -151,13 +150,9 @@ export async function generateDailyReport(dateStr?: string) {
   if (industryUpdates.length < DAILY_LIMITS.industryUpdates && recentForUpdates.length) {
     industryUpdates = [...industryUpdates, ...recentForUpdates.slice(0, DAILY_LIMITS.industryUpdates - industryUpdates.length)];
   }
-  // 线索层仍必须有可读正文；只有摘要/外链的记录不进入报告正文区。
-  const reviewSignals = pendingRows.filter((a) => hasFullContent(a)).slice(0, DAILY_LIMITS.sourceSignals);
   const recentHighlights = recentPool;
   const articles = [...mustRead, ...industryUpdates];
-  const fallbackHighlights = articles.length === 0 ? recentHighlights.slice(0, 5) : [];
-  console.log(`Found ${mustRead.length} must-read, ${industryUpdates.length} industry updates and ${reviewSignals.length} review signals for ${date}`);
-
+  console.log(`Found ${mustRead.length} must-read and ${industryUpdates.length} industry updates for ${date}`);
   const categories = new Map<string, number>();
   for (const article of articles) categories.set(article.category, (categories.get(article.category) || 0) + 1);
   const categoryNames: Record<string, string> = {
@@ -166,10 +161,9 @@ export async function generateDailyReport(dateStr?: string) {
   const signals = Array.from(categories.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3)
     .map(([category, count]) => `${categoryNames[category] || '行业动态'} ${count} 篇`);
   const sections = [
-    { id: 'must_read', name: '今日必读', maxItems: DAILY_LIMITS.mustRead, tier: 'must_read', articles: mustRead.map((a) => articleCard(a, 'selected')) },
-    { id: 'industry_updates', name: '行业动态', maxItems: DAILY_LIMITS.industryUpdates, tier: 'industry_updates', articles: industryUpdates.map((a) => articleCard(a, 'selected')) },
-    { id: 'review_signals', name: '待复核线索', maxItems: DAILY_LIMITS.sourceSignals, tier: 'review_signals', articles: reviewSignals.map((a) => articleCard(a, 'signal')) },
-    ...(articles.length === 0 && recentHighlights.length > 0 ? [{ id: 'recent_highlights', name: '近 7 日精选', maxItems: 5, tier: 'recent_highlights', articles: recentHighlights.map((a) => articleCard(a, 'selected')) }] : []),
+    { id: 'must_read', name: '今日必读', maxItems: DAILY_LIMITS.mustRead, tier: 'must_read', articles: mustRead.map((a) => articleCard(a)) },
+    { id: 'industry_updates', name: '行业动态', maxItems: DAILY_LIMITS.industryUpdates, tier: 'industry_updates', articles: industryUpdates.map((a) => articleCard(a)) },
+    ...(articles.length === 0 && recentHighlights.length > 0 ? [{ id: 'recent_highlights', name: '近 7 日精选', maxItems: 5, tier: 'recent_highlights', articles: recentHighlights.map((a) => articleCard(a)) }] : []),
     { id: 'today_signals', name: '今日信号', tier: 'today_signals', signals, articles: [] },
   ];
 
@@ -177,15 +171,17 @@ export async function generateDailyReport(dateStr?: string) {
     ? (articles.reduce((s, a) => s + (a.score || 0), 0) / articles.length).toFixed(1)
     : '0';
 
+  const shownCount = articles.length > 0 ? articles.length : recentHighlights.length;
+
   const report = {
     id: `daily-${date}`,
     report_date: date,
     report_title: `${date} 保理日报`,
     sections,
-    total_articles: articles.length + reviewSignals.length + fallbackHighlights.length,
+    total_articles: shownCount,
     executive_summary: articles.length > 0
-      ? `${date}共展示${articles.length + reviewSignals.length}篇可读行业资讯，其中终审精选${articles.length}篇、待复核线索${reviewSignals.length}篇。`
-      : `${date}暂无新增终审行业资讯；系统仍在持续抓取、评分与核验。${reviewSignals.length ? `本期保留${reviewSignals.length}篇有正文待复核线索。` : ''}${recentHighlights.length ? `下方保留近7日${recentHighlights.length}篇可读精选。` : ''}`,
+      ? `${date}共收录${articles.length}篇行业资讯。`
+      : `${date}暂无新增行业资讯。${recentHighlights.length ? `下方保留近 7 日 ${recentHighlights.length} 篇精选。` : ''}`,
     generated_at: new Date().toISOString(),
   };
 
@@ -244,12 +240,9 @@ export async function generateWeeklyReport(year: number, week: number) {
 
   const fullRows = rows.filter(hasFullContent);
   const articles = fullRows.filter((a) => a.status === 'selected' && a.is_selected === true && Number(a.score || 0) >= PUBLISH_MIN_SCORE);
-  const reviewSignals = fullRows.filter((a) => a.status === 'pending' && a.pre_filtered === true);
-  const allReportArticles = [...articles, ...reviewSignals];
-  console.log(`Found ${articles.length} selected and ${reviewSignals.length} full-text review signals for this week`);
+  console.log(`Found ${articles.length} selected articles for this week`);
 
   const byCategory = (cat: string) => articles.filter(a => a.category === cat);
-  const signalsByCategory = (cat: string) => reviewSignals.filter(a => a.category === cat);
 
   const insights: string[] = [];
   const regulatory = byCategory('regulatory');
@@ -270,30 +263,25 @@ export async function generateWeeklyReport(year: number, week: number) {
     },
     section_frontier_interpretation: {
       title: '前沿解读',
-      articles: byCategory('frontier').slice(0, 8).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('frontier').slice(0, 4).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('frontier').slice(0, 8).map((a) => articleCard(a)),
     },
     section_industry_model: {
       title: '行业前沿模式',
-      articles: byCategory('industry_model').slice(0, 8).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('industry_model').slice(0, 4).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('industry_model').slice(0, 8).map((a) => articleCard(a)),
     },
     section_regulatory_news: {
       title: '前沿监管新闻',
-      articles: regulatory.slice(0, 8).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('regulatory').slice(0, 4).map((a) => articleCard(a, 'signal')) }],
+      articles: regulatory.slice(0, 8).map((a) => articleCard(a)),
     },
     section_dispute_resolution: {
       title: '前沿争议解决',
-      articles: dispute.slice(0, 8).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('dispute').slice(0, 4).map((a) => articleCard(a, 'signal')) }],
+      articles: dispute.slice(0, 8).map((a) => articleCard(a)),
     },
     section_normative_documents: {
       title: '前沿规范文件',
-      articles: byCategory('normative').slice(0, 8).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('normative').slice(0, 4).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('normative').slice(0, 8).map((a) => articleCard(a)),
     },
-    executive_summary: `本周共展示${allReportArticles.length}篇有正文资讯，其中终审精选${articles.length}篇、待复核线索${reviewSignals.length}篇；前沿解读${byCategory('frontier').length}篇，行业前沿模式${byCategory('industry_model').length}篇，前沿监管新闻${regulatory.length}篇，前沿争议解决${dispute.length}篇，前沿规范文件${byCategory('normative').length}篇。`,
+    executive_summary: `本周共收录${articles.length}篇有正文资讯；前沿解读${byCategory('frontier').length}篇，行业前沿模式${byCategory('industry_model').length}篇，前沿监管新闻${regulatory.length}篇，前沿争议解决${dispute.length}篇，前沿规范文件${byCategory('normative').length}篇。`,
     key_insights: insights,
     trend_analysis: {
       category_distribution: {
@@ -305,7 +293,7 @@ export async function generateWeeklyReport(year: number, week: number) {
       },
       top_sources: getTopSources(articles, 5),
     },
-    total_articles: allReportArticles.length,
+    total_articles: articles.length,
     generated_at: new Date().toISOString(),
   };
 
@@ -362,12 +350,9 @@ export async function generateMonthlyReport(year: number, month: number) {
 
   const fullRows = rows.filter(hasFullContent);
   const articles = fullRows.filter((a) => a.status === 'selected' && a.is_selected === true && Number(a.score || 0) >= PUBLISH_MIN_SCORE);
-  const reviewSignals = fullRows.filter((a) => a.status === 'pending' && a.pre_filtered === true);
-  const allReportArticles = [...articles, ...reviewSignals];
-  console.log(`Found ${articles.length} selected and ${reviewSignals.length} full-text review signals for ${year}年${month}月`);
+  console.log(`Found ${articles.length} selected articles for ${year}年${month}月`);
 
   const byCategory = (cat: string) => articles.filter(a => a.category === cat);
-  const signalsByCategory = (cat: string) => reviewSignals.filter(a => a.category === cat);
 
   const regionalKeywords = ['省', '市', '区', '自治区', '天津', '广东', '浙江', '山东', '江苏', '上海', '四川', '陕西', '深圳', '重庆', '北京', '福建', '湖北', '湖南', '河南', '安徽', '河北', '辽宁', '吉林', '黑龙江', '江西', '广西', '云南', '贵州', '甘肃', '海南'];
   const nationalRegulatory = byCategory('regulatory').filter(a =>
@@ -382,7 +367,7 @@ export async function generateMonthlyReport(year: number, month: number) {
     : '0';
 
   const executiveSummary = [
-    `${year}年${month}月，保理与供应链金融研究中心共展示${allReportArticles.length}篇有正文行业资讯，其中终审精选${articles.length}篇、待复核线索${reviewSignals.length}篇。`,
+    `${year}年${month}月，保理与供应链金融研究中心共收录${articles.length}篇有正文行业资讯。`,
     `其中前沿解读${byCategory('frontier').length}篇，行业前沿模式${byCategory('industry_model').length}篇，前沿监管新闻${byCategory('regulatory').length}篇，前沿争议解决${byCategory('dispute').length}篇，前沿规范文件${byCategory('normative').length}篇。`,
     `本月文章平均评分${avgScore}分。`,
   ].join('');
@@ -398,31 +383,26 @@ export async function generateMonthlyReport(year: number, month: number) {
     },
     section_frontier_interpretation: {
       title: '前沿解读',
-      articles: byCategory('frontier').slice(0, 12).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('frontier').slice(0, 6).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('frontier').slice(0, 12).map((a) => articleCard(a)),
     },
     section_industry_model: {
       title: '行业前沿模式',
-      articles: byCategory('industry_model').slice(0, 12).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('industry_model').slice(0, 6).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('industry_model').slice(0, 12).map((a) => articleCard(a)),
     },
     section_regulatory_news: {
       title: '前沿监管新闻',
       subsections: [
-        { title: '监管速递', articles: nationalRegulatory.slice(0, 8).map((a) => articleCard(a, 'selected')) },
-        { title: '区域监管新闻', articles: regionalRegulatory.slice(0, 8).map((a) => articleCard(a, 'selected')) },
-        { title: '待复核线索', articles: signalsByCategory('regulatory').slice(0, 6).map((a) => articleCard(a, 'signal')) },
+        { title: '监管速递', articles: nationalRegulatory.slice(0, 8).map((a) => articleCard(a)) },
+        { title: '区域监管新闻', articles: regionalRegulatory.slice(0, 8).map((a) => articleCard(a)) },
       ],
     },
     section_dispute_resolution: {
       title: '前沿争议解决',
-      articles: byCategory('dispute').slice(0, 12).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('dispute').slice(0, 6).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('dispute').slice(0, 12).map((a) => articleCard(a)),
     },
     section_normative_documents: {
       title: '前沿规范文件',
-      articles: byCategory('normative').slice(0, 16).map((a) => articleCard(a, 'selected')),
-      subsections: [{ title: '待复核线索', articles: signalsByCategory('normative').slice(0, 6).map((a) => articleCard(a, 'signal')) }],
+      articles: byCategory('normative').slice(0, 16).map((a) => articleCard(a)),
     },
     editorial_board: {
       chief_editor: '田江涛',
@@ -431,7 +411,7 @@ export async function generateMonthlyReport(year: number, month: number) {
     },
     executive_summary: executiveSummary,
     monthly_overview: {
-      total_articles: allReportArticles.length,
+      total_articles: articles.length,
       by_category: {
         frontier: byCategory('frontier').length,
         industry_model: byCategory('industry_model').length,
@@ -452,7 +432,7 @@ export async function generateMonthlyReport(year: number, month: number) {
       avg_score: Number(avgScore),
       top_sources: getTopSources(articles, 8),
     },
-    total_articles: allReportArticles.length,
+    total_articles: articles.length,
     generated_at: new Date().toISOString(),
   };
 

@@ -26,6 +26,30 @@ export async function fetchSourceBody(url: string): Promise<string | null> {
       return response.ok && payload.code === 0 && payload.data?.content ? payload.data.content : null;
     }
 
+    // 金融监管总局详情页是客户端模板渲染的：静态 HTML 里塞的是
+    // `发布时间：{{data.publishDate|dateFormat2}}` 这类 artTemplate 占位符，
+    // 直接抓会把模板当正文入库（首页头条曾因此显示一串 {{data.xxx}}）。
+    // 页面自己调的 SelectByDocId 接口返回 data.docClob 才是真正文。
+    if (parsed.hostname === 'www.nfra.gov.cn' || parsed.hostname === 'nfra.gov.cn') {
+      const docId = parsed.searchParams.get('docId');
+      if (!docId || !/^\d+$/.test(docId)) return null;
+      const response = await fetch(
+        `https://www.nfra.gov.cn/cn/static/data/DocInfo/SelectByDocId/data_docId=${docId}.json`,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; FactoringHot/1.0)',
+            'Referer': parsed.toString(),
+            'Accept': 'application/json, text/plain, */*',
+          },
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (!response.ok) return null;
+      const payload = await response.json() as { rptCode?: number; data?: { docClob?: string } };
+      const clob = payload?.data?.docClob;
+      return typeof clob === 'string' && clob.length > 100 ? clob : null;
+    }
+
     if (parsed.hostname === 'www.szsyblxh.org.cn' || parsed.hostname === 'szsyblxh.org.cn') {
       const newsid = parsed.searchParams.get('newsid');
       if (!newsid) return null;

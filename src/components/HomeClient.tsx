@@ -6,7 +6,7 @@ import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { Article, EventCluster } from '@/types';
-import { cleanDisplayTitle } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 import { formatTierScore, toTierScore } from '@/lib/score-tier';
 
 /**
@@ -92,13 +92,14 @@ function byScore(a: Article, b: Article) {
 }
 
 function shortReason(article: Article, limit: number): string {
-  const raw =
-    (article.scoring_method === 'rule' ? '' : article.ai_reason) ||
-    article.excerpt ||
-    article.content ||
-    '';
+  const raw = cleanExcerpt(
+    (article.scoring_method === 'rule' ? '' : article.ai_reason)
+    || article.excerpt
+    || article.content
+    || '',
+  );
   const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) return '已通过业务词与正文核验，与保理、供应链金融实质相关。';
+  if (!text) return '与保理、供应链金融实质相关。';
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
@@ -403,17 +404,17 @@ export default function HomeClient({
       </section>
 
       {sourceBriefs.length > 0 && (
-        <section className="source-briefs" aria-label="原文线索">
+        <section className="source-briefs" aria-label="行业简讯">
           <div className="source-briefs-head">
-            <div><p className="page-eyebrow">Industry signals</p><h2 className="section-title">行业动态 · 待终审</h2></div>
-            <p>已通过业务词组合筛选，评分完成前仅提供摘要与原文入口。</p>
+            <div><p className="page-eyebrow">Industry signals</p><h2 className="section-title">行业简讯</h2></div>
+            <p>仅有摘要与原文入口的条目。</p>
           </div>
           {sourceBriefs.map((article) => (
             <article className="source-brief" key={article.id}>
               <div>
                 <span>{article.source_name}</span>
                 <h3><a href={article.link} target="_blank" rel="noopener noreferrer">{article.title}</a></h3>
-                <p>{article.excerpt || article.content || '请查看原始链接。'}</p>
+                <p>{cleanExcerpt(article.excerpt || article.content) || '请查看原始链接。'}</p>
               </div>
               <a href={article.link} target="_blank" rel="noopener noreferrer" aria-label={`查看 ${article.title} 原文`}><ArrowUpRight size={17} /></a>
             </article>

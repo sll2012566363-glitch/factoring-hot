@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { ArrowUpRight, Globe2, MapPin, Radio, Signal } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { toTierScore } from '@/lib/score-tier';
-import { cleanDisplayTitle } from '@/lib/display-title';
+import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 import type { Region, RegionTier } from '@/lib/region';
 
 export type RegionArticle = {
@@ -236,7 +236,7 @@ export default function RegionsClient({
                         {toTierScore(article.score) !== null && <span>{toTierScore(article.score)} 分</span>}
                       </div>
                       <h4><Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link></h4>
-                      {article.excerpt && <p>{article.excerpt}</p>}
+                      {article.excerpt && <p>{cleanExcerpt(article.excerpt)}</p>}
                     </article>
                   ))}
                 </div>
