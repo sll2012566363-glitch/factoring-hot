@@ -571,7 +571,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .rpt-lead{margin-top:20px;padding-left:14px;border-left:3px solid var(--red)}
 .rpt-lead-label{font-size:11.5px;letter-spacing:.16em;color:var(--red);font-weight:600}
 .rpt-lead p{margin:7px 0 0;font-family:var(--serif);font-size:16.5px;line-height:1.85;color:var(--ink)}
-.rpt-metrics{display:flex;flex-wrap:wrap;gap:34px;margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
+.rpt-metrics{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:34px;margin-top:22px;padding-top:14px;border-top:1px solid var(--line);text-align:center}
+.rpt-metric{min-width:84px;text-align:center}
 .rpt-metric-value{font-family:var(--serif);font-size:22px;font-weight:700;color:var(--navy);line-height:1.2}
 .rpt-metric-label{font-size:11.5px;color:var(--muted);margin-top:3px}
 

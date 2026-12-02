@@ -77,12 +77,9 @@ export function PeriodReportView({ type, report }: PeriodReportViewProps) {
         <div className="rpt-metrics">
           <Metric value={report.total_articles || 0} label="条精选" />
           <Metric value={sections.length} label="个主题" />
-          <Metric
-            value={isWeekly
-              ? `${Math.max(1, Math.ceil((report.total_articles || 0) / 8))} min`
-              : (toTierScore(report.monthly_overview?.avg_score) ?? '—')}
-            label={isWeekly ? '建议阅读' : '平均关注度'}
-          />
+          {!isWeekly && (
+            <Metric value={toTierScore(report.monthly_overview?.avg_score) ?? '—'} label="平均关注度" />
+          )}
           <Metric value={totalArticles} label="篇依据文章" />
         </div>
       </header>
@@ -151,7 +148,7 @@ export function PeriodReportView({ type, report }: PeriodReportViewProps) {
 
 function Metric({ value, label }: { value: string | number; label: string }) {
   return (
-    <div>
+    <div className="rpt-metric">
       <div className="rpt-metric-value">{value}</div>
       <div className="rpt-metric-label">{label}</div>
     </div>
