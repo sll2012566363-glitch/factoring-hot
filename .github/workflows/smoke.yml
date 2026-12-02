@@ -1,0 +1,35 @@
+name: Smoke Check (temporary)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production surface
+        run: |
+          set -u
+          BASE="https://factoring-hot.vercel.app"
+          echo "== 首页状态 =="
+          code=$(curl -s -o /tmp/home.html -w "%{http_code}" --max-time 30 "$BASE/")
+          echo "home=$code  bytes=$(wc -c < /tmp/home.html)"
+
+          echo "== 违禁文案计数 =="
+          for kw in "待复核" "待终审" "待 AI 评估"; do
+            n=$(grep -o "$kw" /tmp/home.html | wc -l | tr -d ' ')
+            echo "  $kw: $n"
+          done
+          n=$(grep -oE "\{\{data\." /tmp/home.html | wc -l | tr -d ' ')
+          echo "  template-placeholder: $n"
+
+          echo "== 待复核文章应为 404 =="
+          echo "pending: $(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$BASE/article/11ecad15-0de1-42b2-b5d9-497181ea0bda")"
+          echo "selected: $(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$BASE/article/23468611-cc44-442a-a55c-70b807b88349")"
+
+          echo "== 公开接口总数 =="
+          curl -s --max-time 30 "$BASE/api/public/items?mode=all&take=1" | head -c 300
+          echo
+
+          echo "== 页脚构建信息 =="
+          grep -oE "最高[^<]{0,8}分" /tmp/home.html | head -3
