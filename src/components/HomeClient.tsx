@@ -1,31 +1,54 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, FileClock, LayoutList, Search, Sparkles, Tags } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, FileClock, LayoutList, Sparkles, Tags } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
-import DateGroup from '@/components/DateGroup';
 import { Article, EventCluster } from '@/types';
 import { cleanDisplayTitle } from '@/lib/display-title';
 
-const sections = [
-  { id: 'frontier', name: '深度解读' },
-  { id: 'industry_model', name: '业务与市场' },
-  { id: 'regulatory', name: '监管政策' },
-  { id: 'dispute', name: '风险与争议' },
-  { id: 'normative', name: '规范文件' },
+/**
+ * 编辑精选 ＝ 今日版面。
+ *
+ * 这个板块过去"乱"的根子，是它同时承担了五件事：头条、事件追踪、站点导航、
+ * 全量信息流、待终审线索。于是"今天什么值得关注"的承诺被稀释——真正的精选
+ * 被压在三块导航卡下面，用户还得滚过上百条按日期堆叠的信息流。
+ *
+ * 现在按报纸头版的逻辑重排，只回答一个问题：今天最该看的是哪几条。
+ *   1. 头版头条：一主二副，编辑挑出来放最上面的三条；
+ *   2. 编辑手记：一句话说清今天为什么是这几条（这是"精选"区别于信息流的地方）；
+ *   3. 分栏精选：深度/市场/监管/争议/文件，每栏一主二次，
+ *      避免单一热门话题占满版面，也让"版面"有结构；
+ *   4. 多源事件：只在有交叉印证时出现，作为可信度标注；
+ *   5. 往日精选：只留标题，压缩到极简——全量检索交给 /all。
+ *
+ * 分层原则：首页负责"判断"，/all 负责"检索"，两者不再重复做同一件事。
+ */
+
+const SECTIONS = [
+  { id: 'frontier', name: '深度解读', en: 'Analysis' },
+  { id: 'industry_model', name: '业务与市场', en: 'Market' },
+  { id: 'regulatory', name: '监管政策', en: 'Regulatory' },
+  { id: 'dispute', name: '风险与争议', en: 'Risk' },
+  { id: 'normative', name: '规范文件', en: 'Documents' },
 ];
 
-const SECTION_NAMES: Record<string, string> = {
-  frontier: '深度解读', industry_model: '业务与市场', regulatory: '监管政策', dispute: '风险与争议', normative: '规范文件',
-};
+const SECTION_NAMES: Record<string, string> = Object.fromEntries(
+  SECTIONS.map((section) => [section.id, section.name])
+);
 
 const BEIJING_TIME_ZONE = 'Asia/Shanghai';
 
 function beijingDateParts(dateStr: string) {
-  const parts = new Intl.DateTimeFormat('zh-CN', { timeZone: BEIJING_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' }).formatToParts(new Date(dateStr));
-  const value = (type: string) => parts.find(part => part.type === type)?.value || '';
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: BEIJING_TIME_ZONE,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+  }).formatToParts(new Date(dateStr));
+  const value = (type: string) => parts.find((part) => part.type === type)?.value || '';
   return { year: value('year'), month: value('month'), day: value('day'), weekday: value('weekday') };
 }
 
@@ -38,30 +61,64 @@ function formatDateLabel(dateStr: string): string {
   const date = beijingDateParts(dateStr);
   const todayKey = beijingDateKey(new Date().toISOString());
   const targetKey = beijingDateKey(dateStr);
-  const diffDays = Math.round((Date.parse(`${todayKey}T00:00:00+08:00`) - Date.parse(`${targetKey}T00:00:00+08:00`)) / 86400000);
+  const diffDays = Math.round(
+    (Date.parse(`${todayKey}T00:00:00+08:00`) - Date.parse(`${targetKey}T00:00:00+08:00`)) / 86400000
+  );
   const monthDay = `${date.month}月${date.day}日`;
   if (diffDays === 0) return `今天 · ${monthDay} ${date.weekday}`;
   if (diffDays === 1) return `昨天 · ${monthDay} ${date.weekday}`;
   return `${monthDay} ${date.weekday}`;
 }
 
-function groupByDate(articles: Article[]) {
-  const groups = new Map<string, Article[]>();
-  articles.forEach(article => {
-    // 与卡片时间口径保持一致：优先用本站收录时间（created_at），
-    // 否则会出现"卡片显示今天 14:20、却分到昨天组"的不一致。
-    const key = beijingDateKey(article.created_at || article.pub_date);
-    groups.set(key, [...(groups.get(key) || []), article]);
-  });
-  return Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([key, items]) => ({
-    label: formatDateLabel(key), articles: items.sort((a, b) => (b.score || 0) - (a.score || 0)),
-  }));
+function formatClock(value: string | null): string {
+  if (!value) return '等待首次抓取';
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: BEIJING_TIME_ZONE,
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
 }
 
-export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedAt, events }: { initialArticles: Article[]; sourceBriefs: Article[]; lastFetchedAt: string | null; events?: EventCluster[] }) {
+/** 版面分组口径统一用 pub_date，与文章页显示的时间保持一致 */
+function articleDayKey(article: Article) {
+  return beijingDateKey(article.pub_date || article.created_at || new Date().toISOString());
+}
+
+function byScore(a: Article, b: Article) {
+  return (b.score || 0) - (a.score || 0);
+}
+
+function shortReason(article: Article, limit: number): string {
+  const raw =
+    (article.scoring_method === 'rule' ? '' : article.ai_reason) ||
+    article.excerpt ||
+    article.content ||
+    '';
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) return '已通过业务词与正文核验，与保理、供应链金融实质相关。';
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+export default function HomeClient({
+  initialArticles,
+  sourceBriefs,
+  lastFetchedAt,
+  events,
+}: {
+  initialArticles: Article[];
+  sourceBriefs: Article[];
+  lastFetchedAt: string | null;
+  events?: EventCluster[];
+}) {
   const router = useRouter();
+
+  // 资讯流 60 秒自刷新：抓取任务落地后用户不必等 ISR 长周期。
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') router.refresh(); };
+    const refresh = () => {
+      if (document.visibilityState === 'visible') router.refresh();
+    };
     const timer = window.setInterval(refresh, 60_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -71,20 +128,76 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
       window.removeEventListener('focus', refresh);
     };
   }, [router]);
-  const [selectedSection, setSelectedSection] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const focus = useMemo(() => {
-    const today = beijingDateKey(new Date().toISOString());
-    const todayArticles = initialArticles.filter(article => beijingDateKey(article.created_at || article.pub_date) === today);
-    return [...(todayArticles.length ? todayArticles : initialArticles)].sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+
+  const edition = useMemo(() => {
+    const todayKey = beijingDateKey(new Date().toISOString());
+    const todayArticles = initialArticles.filter((article) => articleDayKey(article) === todayKey);
+    // 今天还没攒够三条就退回最近一批，但版面条会标"最近批次"，不假装是今天的版面。
+    const isToday = todayArticles.length >= 3;
+    const pool = isToday ? todayArticles : initialArticles;
+    const ranked = [...pool].sort(byScore);
+
+    const lead = ranked[0] || null;
+
+    // 副头条尽量与头条不同栏目、不同信源，避免头版三条全是同一个话题。
+    const side: Article[] = [];
+    for (const article of ranked.slice(1)) {
+      if (side.length >= 2) break;
+      if (side.some((item) => item.source_name === article.source_name)) continue;
+      if (side.length === 0 && lead && article.category === lead.category) continue;
+      side.push(article);
+    }
+
+    // 分栏里必须排掉已经上头条/副头条的文章，否则同一篇会在头版出现三遍。
+    const heroIds = new Set<string>();
+    if (lead) heroIds.add(lead.id);
+    side.forEach((article) => heroIds.add(article.id));
+
+    const desks = SECTIONS.map((section) => {
+      const items = ranked.filter(
+        (article) => article.category === section.id && !heroIds.has(article.id)
+      );
+      return { ...section, lead: items[0] || null, rest: items.slice(1, 4), count: items.length };
+    }).filter((desk) => desk.lead);
+
+    const usedIds = new Set<string>(heroIds);
+    desks.forEach((desk) => {
+      if (desk.lead) usedIds.add(desk.lead.id);
+      desk.rest.forEach((article) => usedIds.add(article.id));
+    });
+
+    const backIssues = new Map<string, Article[]>();
+    [...initialArticles]
+      .filter((article) => !usedIds.has(article.id))
+      .sort((a, b) => Date.parse(b.pub_date || '') - Date.parse(a.pub_date || ''))
+      .forEach((article) => {
+        const key = articleDayKey(article);
+        const bucket = backIssues.get(key) || [];
+        if (bucket.length < 6) bucket.push(article);
+        if (!backIssues.has(key)) backIssues.set(key, bucket);
+      });
+
+    const sourceCount = new Set(pool.map((article) => article.source_name)).size;
+    const categoryCount = new Map<string, number>();
+    pool.forEach((article) => categoryCount.set(article.category, (categoryCount.get(article.category) || 0) + 1));
+    const topCategory = [...categoryCount.entries()].sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      isToday,
+      poolCount: pool.length,
+      sourceCount,
+      lead,
+      side,
+      desks,
+      topCategoryName: topCategory ? SECTION_NAMES[topCategory[0]] || topCategory[0] : '',
+      topCategoryCount: topCategory ? topCategory[1] : 0,
+      maxScore: ranked[0]?.score ? Math.round(ranked[0].score) : 0,
+      backIssueDays: [...backIssues.entries()].slice(0, 3),
+      editionLabel: formatDateLabel(new Date().toISOString()),
+    };
   }, [initialArticles]);
-  const filteredArticles = useMemo(() => initialArticles.filter(article => {
-    if (selectedSection && article.category !== selectedSection) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return article.title?.toLowerCase().includes(q) || article.excerpt?.toLowerCase().includes(q) || article.content?.toLowerCase().includes(q) || article.source_name?.toLowerCase().includes(q);
-  }), [initialArticles, selectedSection, searchQuery]);
-  const dateGroups = useMemo(() => groupByDate(filteredArticles), [filteredArticles]);
+
+  const { lead, side, desks, backIssueDays } = edition;
 
   const rail = (
     <>
@@ -93,8 +206,25 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
         <h2>每天五分钟，<br />掌握行业变量。</h2>
         <p>只保留与保理、应收账款和供应链金融真正有关的信号。</p>
       </section>
-      {focus && <section className="rail-card"><span className="rail-kicker">当前焦点</span><Link href={`/article/${focus.id}`} className="block mt-3 text-[13px] font-semibold leading-6 hover:text-[var(--brand)]">{cleanDisplayTitle(focus.title)}</Link><p className="mt-2">{focus.source_name} · {Math.round(focus.score || 0)} 分</p></section>}
-      <section className="rail-card"><span className="rail-kicker">继续阅读</span><Link href="/topics" className="rail-link">查看多信源热点 <ArrowUpRight size={14} /></Link><Link href="/report" className="rail-link">阅读今日行业日报 <ArrowUpRight size={14} /></Link></section>
+      {lead && (
+        <section className="rail-card">
+          <span className="rail-kicker">今日要目</span>
+          <ol className="rail-brief-list">
+            {[lead, ...side].map((article, index) => (
+              <li key={article.id}>
+                <span>{String(index + 1).padStart(2, '0')}</span>
+                <Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <section className="rail-card">
+        <span className="rail-kicker">继续阅读</span>
+        <Link href="/topics" className="rail-link">查看多信源热点 <ArrowUpRight size={14} /></Link>
+        <Link href="/report" className="rail-link">阅读今日行业日报 <ArrowUpRight size={14} /></Link>
+        <Link href="/regions" className="rail-link">按省市看地方进展 <ArrowUpRight size={14} /></Link>
+      </section>
     </>
   );
 
@@ -103,23 +233,109 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
       <header className="page-intro">
         <p className="page-eyebrow">Editorial selection · Factoring HOT</p>
         <h1 className="page-title">今天，什么值得关注？</h1>
-        <p className="page-description">编辑精选只保留已完成正文核验、并与保理、供应链金融或融资租赁实质相关的行业信号。</p>
+        <p className="page-description">
+          编辑精选不追求全，只回答一个问题：今天最该看的是哪几条。全量检索在「实时动态」。
+        </p>
       </header>
 
-      <section className="realtime-strip" aria-label="实时采集状态">
-        <span className="realtime-dot" />
-        <strong>持续采集</strong>
-        <span>{lastFetchedAt ? `最近采集尝试 ${new Intl.DateTimeFormat('zh-CN', { timeZone: BEIJING_TIME_ZONE, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(lastFetchedAt))}` : '等待首次抓取'}</span>
-        <span>编辑精选 {initialArticles.length} 篇</span>
-        {sourceBriefs.length > 0 && <span>待核实线索 {sourceBriefs.length} 条</span>}
+      {/* 版面条：一期一行的口径说明，替代原来只报数量的实时条 */}
+      <section className="front-masthead" aria-label="本期版面说明">
+        <span className="front-masthead-date">{edition.editionLabel}</span>
+        <span className="front-masthead-sep" />
+        <span>{edition.isToday ? '今日入选' : '最近批次'} <strong>{edition.poolCount}</strong> 篇</span>
+        <span>覆盖 <strong>{edition.sourceCount}</strong> 个信源</span>
+        <span>最高 <strong>{edition.maxScore}</strong> 分</span>
+        <span className="front-masthead-time">采集至 {formatClock(lastFetchedAt)}</span>
       </section>
 
-      {focus && <section className="hero-focus">
-        <span className="hero-focus-label"><Sparkles size={14} /> 今日行业焦点</span>
-        <h2><Link href={`/article/${focus.id}`}>{cleanDisplayTitle(focus.title)}</Link></h2>
-        <p>{(focus.scoring_method === 'rule' ? null : focus.ai_reason) || focus.excerpt || focus.content || '多源行业信息正在持续汇集。'}</p>
-        <div className="hero-focus-meta"><span><strong>{focus.source_name}</strong></span><span>{Math.round(focus.score || 0)} 分关注度</span><Link href={`/article/${focus.id}`}>查看解读 <ArrowUpRight size={13} /></Link></div>
-      </section>}
+      {lead && (
+        <section className="front-lead" aria-label="头版头条">
+          <article className="lead-main">
+            <div className="lead-main-label">
+              <span className="lead-tag">{SECTION_NAMES[lead.category] || '行业信号'}</span>
+              <span className="lead-score">{Math.round(lead.score || 0)} 分</span>
+            </div>
+            <h2><Link href={`/article/${lead.id}`}>{cleanDisplayTitle(lead.title)}</Link></h2>
+            <p>{shortReason(lead, 180)}</p>
+            <div className="lead-main-foot">
+              <span>{lead.source_name}</span>
+              <Link href={`/article/${lead.id}`}>读全文 <ArrowUpRight size={13} /></Link>
+            </div>
+          </article>
+
+          <div className="lead-side">
+            {side.map((article, index) => (
+              <article className="lead-side-item" key={article.id}>
+                <div className="lead-side-meta">
+                  <span>{SECTION_NAMES[article.category] || '行业信号'}</span>
+                  <span className="lead-side-index">{String(index + 2).padStart(2, '0')}</span>
+                </div>
+                <h3><Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link></h3>
+                <p>{shortReason(article, 72)}</p>
+                <div className="lead-side-foot">
+                  <span>{article.source_name}</span>
+                  <span>{Math.round(article.score || 0)} 分</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 编辑手记：把"为什么选这几条"说出来 */}
+      {lead && (
+        <section className="editor-note" aria-label="编辑手记">
+          <span className="editor-note-kicker">编辑手记</span>
+          <p>
+            {edition.isToday ? '今日' : '最近批次'}{edition.poolCount} 篇入选，来自 {edition.sourceCount} 个信源；
+            {edition.topCategoryName ? `其中${edition.topCategoryName}最多（${edition.topCategoryCount} 篇），` : ''}
+            最高分一篇来自{lead.source_name}。若只读三条，建议依次看头条、第二、第三条。
+          </p>
+        </section>
+      )}
+
+      {desks.length > 0 && (
+        <section className="front-desks" aria-label="分栏精选">
+          <div className="region-section-head">
+            <div>
+              <p className="page-eyebrow">The Desk</p>
+              <h2 className="section-title">分栏精选</h2>
+            </div>
+            <p>同一批资讯按栏目再分一次：不让单一热门话题占满版面，也方便按需跳读。</p>
+          </div>
+
+          <div className="desk-grid">
+            {desks.map((desk) => (
+              <section className="desk" key={desk.id}>
+                <header className="desk-head">
+                  <span className="desk-en">{desk.en}</span>
+                  <h3>{desk.name}</h3>
+                  <span className="desk-count">{desk.count}</span>
+                </header>
+                {desk.lead && (
+                  <article className="desk-lead">
+                    <h4><Link href={`/article/${desk.lead.id}`}>{cleanDisplayTitle(desk.lead.title)}</Link></h4>
+                    <p>{shortReason(desk.lead, 84)}</p>
+                    <div className="desk-meta">
+                      <span>{desk.lead.source_name}</span>
+                      <span>{Math.round(desk.lead.score || 0)} 分</span>
+                    </div>
+                  </article>
+                )}
+                {desk.rest.length > 0 && (
+                  <ul className="desk-list">
+                    {desk.rest.map((article) => (
+                      <li key={article.id}>
+                        <Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {events && events.length > 0 && (
         <section className="event-strip" aria-label="多源事件追踪">
@@ -128,7 +344,7 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
             <Link href="/topics">全部事件 <ArrowUpRight size={12} style={{ display: 'inline', verticalAlign: '-1px' }} /></Link>
           </div>
           <div className="event-cards">
-            {events.map(ev => (
+            {events.map((ev) => (
               <article className="event-card" key={ev.id}>
                 <div className="event-card-top">
                   <span className="event-badge">{ev.source_count} 家报道</span>
@@ -139,6 +355,31 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
               </article>
             ))}
           </div>
+        </section>
+      )}
+
+      {backIssueDays.length > 0 && (
+        <section className="backissues" aria-label="往日精选">
+          <div className="region-section-head">
+            <div>
+              <p className="page-eyebrow">Back issues</p>
+              <h2 className="section-title">往日精选</h2>
+            </div>
+            <p>未上头版的入选文章，只留标题，按发布时间归档。</p>
+          </div>
+          {backIssueDays.map(([day, items]) => (
+            <div className="backissue-day" key={day}>
+              <span className="backissue-date">{formatDateLabel(`${day}T12:00:00+08:00`)}</span>
+              <ul>
+                {items.map((article) => (
+                  <li key={article.id}>
+                    <Link href={`/article/${article.id}`}>{cleanDisplayTitle(article.title)}</Link>
+                    <span className="backissue-src">{article.source_name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       )}
 
@@ -160,22 +401,28 @@ export default function HomeClient({ initialArticles, sourceBriefs, lastFetchedA
         </Link>
       </section>
 
-      <section className="feed-toolbar">
-        <div className="feed-tabs">
-          <button onClick={() => setSelectedSection(null)} className={`feed-tab ${selectedSection === null ? 'active' : ''}`}>全部</button>
-          {sections.map(section => <button key={section.id} onClick={() => setSelectedSection(section.id)} className={`feed-tab ${selectedSection === section.id ? 'active' : ''}`}>{section.name}</button>)}
-        </div>
-        <label className="feed-search"><Search size={14} /><input value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="搜索标题、来源…" /></label>
-      </section>
+      {sourceBriefs.length > 0 && (
+        <section className="source-briefs" aria-label="原文线索">
+          <div className="source-briefs-head">
+            <div><p className="page-eyebrow">Industry signals</p><h2 className="section-title">行业动态 · 待终审</h2></div>
+            <p>已通过业务词组合筛选，评分完成前仅提供摘要与原文入口。</p>
+          </div>
+          {sourceBriefs.map((article) => (
+            <article className="source-brief" key={article.id}>
+              <div>
+                <span>{article.source_name}</span>
+                <h3><a href={article.link} target="_blank" rel="noopener noreferrer">{article.title}</a></h3>
+                <p>{article.excerpt || article.content || '请查看原始链接。'}</p>
+              </div>
+              <a href={article.link} target="_blank" rel="noopener noreferrer" aria-label={`查看 ${article.title} 原文`}><ArrowUpRight size={17} /></a>
+            </article>
+          ))}
+        </section>
+      )}
 
-      <section aria-label="最新精选">
-        {dateGroups.length ? dateGroups.map(group => <DateGroup key={group.label} dateLabel={group.label} articles={group.articles} categoryMap={SECTION_NAMES} />) : <div className="py-16 text-center text-sm text-[var(--muted)]">未找到匹配内容，试试调整筛选条件。</div>}
-      </section>
-      {sourceBriefs.length > 0 && <section className="source-briefs" aria-label="原文线索">
-        <div className="source-briefs-head"><div><p className="page-eyebrow">Industry signals</p><h2 className="section-title">行业动态 · 待终审</h2></div><p>已通过业务词组合筛选，评分完成前仅提供摘要与原文入口。</p></div>
-        {sourceBriefs.map(article => <article className="source-brief" key={article.id}><div><span>{article.source_name}</span><h3><a href={article.link} target="_blank" rel="noopener noreferrer">{article.title}</a></h3><p>{article.excerpt || article.content || '请查看原始链接。'}</p></div><a href={article.link} target="_blank" rel="noopener noreferrer" aria-label={`查看 ${article.title} 原文`}><ArrowUpRight size={17} /></a></article>)}
-      </section>}
-      <p className="mt-8 text-center text-xs text-[var(--muted)]">当前显示 {filteredArticles.length} 篇 · 资讯由多个公开信源采集，引用请以原文为准</p>
+      <p className="mt-8 text-center text-xs text-[var(--muted)]">
+        本期精选 {edition.poolCount} 篇 · 资讯由多个公开信源采集，引用请以原文为准
+      </p>
     </AppShell>
   );
 }

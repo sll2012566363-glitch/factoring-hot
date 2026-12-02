@@ -8,19 +8,20 @@ const supabase = createClient(
 
 export const dynamic = 'force-dynamic';
 
-const STATS = [
-  { value: '48', label: '权威信源' },
+// 信源数量不再写死：地方信源持续接入，硬编码数字会立刻过期。
+const buildStats = (sourceCount: number) => [
+  { value: String(sourceCount), label: '在采信源' },
   { value: '5', label: '评分维度' },
   { value: '1h', label: '抓取频率' },
   { value: '3', label: '报告周期（日/周/月）' },
 ];
 
-const STEPS = [
-  { title: '抓取', desc: '每小时遍历 48 个信源（政府监管、行业协会、金融媒体、智库、交易所），RSS/HTML 双通道抓取并去重入库。' },
+const buildSteps = (sourceCount: number) => [
+  { title: '抓取', desc: `每小时遍历 ${sourceCount} 个信源（政府监管、行业协会、金融媒体、智库、交易所），RSS/HTML/接口三通道抓取并去重入库。` },
   { title: '过滤', desc: '关键词 + LLM 判断相关性，只留下真正和保理/供应链金融相关的内容。' },
   { title: '评分', desc: 'LLM 按前沿解读、行业前沿模式、前沿监管新闻、前沿争议解决、前沿规范文件五个维度打分，每维度 0–20，总分 0–100。' },
   { title: '聚类', desc: '同一事件的多方报道用 bigram Jaccard 算法聚成一个话题，方便看谁都在报什么。' },
-  { title: '生成', desc: '每天自动出日报，每周/每月出周报/月刊，摘要和推荐理由都是 AI 生成。' },
+  { title: '生成', desc: '日报每天 18:00 出刊，周报每周日 18:00，月报每月最后一天 18:00，均为北京时间；摘要和推荐理由由 AI 生成。' },
 ];
 
 export default async function AboutPage() {
@@ -32,6 +33,8 @@ export default async function AboutPage() {
   const failedSources = sourceRows.filter(source => source.last_fetch_status === 'error');
   const staleSources = sourceRows.filter(source => !source.last_fetched_at || Date.now() - new Date(source.last_fetched_at).getTime() > 2 * 60 * 60 * 1000);
   const healthySources = sourceRows.length - failedSources.length;
+  const STATS = buildStats(sourceRows.length);
+  const STEPS = buildSteps(sourceRows.length);
 
   return (
     <AppShell>

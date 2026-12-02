@@ -1,0 +1,39 @@
+name: Weekly Report (Sunday 18:00 Beijing)
+
+on:
+  # 周报固定在每周日下午 6 点（北京时间周日 18:00 = UTC 周日 10:00）生成并定稿。
+  # 早期版本随日报一起每天重算当周数据；现在只在周末收盘时出一次，本周即为定稿。
+  schedule:
+    - cron: '0 10 * * 0'  # Sunday 10:00 UTC = Sunday 18:00 北京时间
+  workflow_dispatch:
+
+concurrency:
+  group: factoring-weekly-report
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 按当前 ISO 周生成，upsert on (year, week_number)，重复触发只覆盖同一周。
+      - name: Generate weekly report
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: ${{ secrets.LLM_API_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: npx tsx src/scripts/generate-reports.ts weekly

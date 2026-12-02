@@ -132,7 +132,10 @@ export const FACTORING_SOURCE_WHITELIST = new Set([
   'sinotf',     // 中国供应链金融网
   'tfsino',     // 供应链金融研究院
   'cfec',       // 中国服务贸易协会商业保理专业委员会
-  'tcfa',       // 天津市商业保理协会
+  'tcfa',       // 天津市商业保理协会（历史 id，配置里实际用的是 tianjin-scfa）
+  'tianjin-scfa', // 天津市商业保理协会——天津是商业保理注册第一重镇，
+                  // 该站标题常被截断成“【协会活动】……”导致关键词被切没，
+                  // 2026-12-02 白名单补上正确 id，否则每轮 31 篇里只有 7 篇能过闸门
   'szscfa',     // 深圳市供应链金融协会
   'zjleasing',  // 浙江省租赁业协会
   'yiliantong', // 供应链票据公共服务平台

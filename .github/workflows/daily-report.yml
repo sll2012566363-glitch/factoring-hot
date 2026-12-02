@@ -1,21 +1,22 @@
-name: Reports (Daily + Weekly + Current Month)
+name: Daily Report (18:00 Beijing)
 
 on:
-  # 报告必须在全链路完成后再生成，否则会读取到尚未评分的旧数据。
-  workflow_run:
-    workflows: ["Pipeline (fetch → pre-filter → enrich → score → cluster)", "Realtime Pipeline (every 10min)"]
-    types: [completed]
+  # 行业日报固定在每天下午 6 点（北京时间 18:00 = UTC 10:00）生成。
+  # 早期版本挂在 pipeline 的 workflow_run 上：管道每 10 分钟跑一次就会重算一次日报，
+  # 于是"更新时间"完全取决于抓取节奏、一天被覆盖几十遍。这里改为纯定时。
+  # 抓取与评分仍由 pipeline / realtime pipeline 负责，日报只在收盘时间点读一次结果。
+  schedule:
+    - cron: '0 10 * * *'  # 10:00 UTC = 18:00 北京时间
   workflow_dispatch:
 
 concurrency:
-  group: factoring-reports
+  group: factoring-daily-report
   cancel-in-progress: false
 
 jobs:
-  report:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+  daily:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -37,23 +38,3 @@ jobs:
           LLM_API_URL: ${{ secrets.LLM_API_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
         run: npx tsx src/scripts/generate-reports.ts daily
-
-      # 按当前 ISO 周重新生成，upsert on (year, week_number)：
-      # 一周内每天刷新一次，数据随文章增长而更新，周末即为定稿
-      - name: Generate weekly report
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_API_URL: ${{ secrets.LLM_API_URL }}
-          LLM_MODEL: ${{ secrets.LLM_MODEL }}
-        run: npx tsx src/scripts/generate-reports.ts weekly
-
-      - name: Refresh current monthly report
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_API_URL: ${{ secrets.LLM_API_URL }}
-          LLM_MODEL: ${{ secrets.LLM_MODEL }}
-        run: npx tsx src/scripts/generate-reports.ts monthly

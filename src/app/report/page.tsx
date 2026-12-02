@@ -3,6 +3,7 @@
 import AppShell from '@/components/AppShell';
 import { DailyReportView } from '@/components/DailyReportView';
 import { useState, useEffect } from 'react';
+import { Clock } from 'lucide-react';
 import type { DailyReport, Article } from '@/types';
 
 export default function DailyReportPage() {
@@ -45,6 +46,7 @@ export default function DailyReportPage() {
           <p className="page-eyebrow">Daily Briefing</p>
           <h1 className="page-title">保理行业日报</h1>
           <p className="page-description">以当日行业信号为线索，汇总监管、市场、交易与风险变化。</p>
+          <p className="page-note"><Clock size={12} /> 每天 18:00（北京时间）出刊</p>
         </header>
         
         {loading ? (

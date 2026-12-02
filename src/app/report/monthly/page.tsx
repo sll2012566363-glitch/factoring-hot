@@ -3,6 +3,7 @@
 import AppShell from '@/components/AppShell';
 import { PeriodReportView } from '@/components/PeriodReportView';
 import { useState, useEffect } from 'react';
+import { Clock } from 'lucide-react';
 
 const MONTH_NAMES = [
   '', '1月', '2月', '3月', '4月', '5月', '6月',
@@ -35,6 +36,7 @@ export default function MonthlyReportPage() {
   const [selected, setSelected] = useState<MonthlyReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
 
   useEffect(() => {
@@ -72,6 +74,14 @@ export default function MonthlyReportPage() {
       if (res.ok) {
         const data = await res.json();
         setSelected(data);
+        setNotice(null);
+      } else if (res.status === 404) {
+        // 当月还没到最后一天 18:00，月报根本不存在——要说清楚，而不是留一片空白
+        const info = await res.json().catch(() => ({}));
+        setSelected(null);
+        setNotice(info?.publish_at
+          ? `${MONTH_NAMES[month] || `${month}月`}月报尚未出刊，预计 ${new Date(info.publish_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })} 发布。`
+          : `${MONTH_NAMES[month] || `${month}月`}月报尚未出刊。`);
       }
     } catch { /* ignore */ }
     finally { setDetailLoading(false); }
@@ -112,10 +122,12 @@ export default function MonthlyReportPage() {
             <p className="page-eyebrow">Monthly insight</p>
             <h1 className="page-title">保理行业月度观察</h1>
             <p className="page-description">每月汇集高价值文章与趋势信号，形成可回顾的行业观察。</p>
+            <p className="page-note"><Clock size={12} /> 每月最后一天 18:00（北京时间）出刊</p>
           </div>
         </header>
 
         <div className="min-w-0">
+            {notice ? <p className="mb-4 border border-[var(--line)] bg-[var(--bg-2)] px-4 py-3 text-sm text-[var(--ink-2)]">{notice}</p> : null}
             {detailLoading ? (
               <div className="text-center py-12 text-[var(--muted)]">加载中...</div>
             ) : (

@@ -16,7 +16,10 @@ const supabase = createClient(
 
 const parser = new Parser();
 let extendedHealthColumnsAvailable: boolean | null = null;
-const SOURCE_PAGE_TIMEOUT_MS = 8_000;
+// 8s 对一半的国内站点够用，但 gov/协会站的首包延迟波动很大：
+// 2026-12-02 实测中国银行业协会同一 URL 在 8s 下必超时、15s 下 229ms 就返回，
+// 说明卡的是 TLS/首包而不是内容量。放宽到 15s，并靠 6 路并发把总时长压住。
+const SOURCE_PAGE_TIMEOUT_MS = 15_000;
 const MAX_AMBIGUOUS_CANDIDATES_PER_SOURCE = 40;
 const MAX_ARTICLES_PER_SOURCE = 50;
 const MAX_HTML_PAGES_PER_SOURCE = 4;
@@ -250,11 +253,109 @@ async function fetchCcxi(source: Source): Promise<Article[]> {
   return articles;
 }
 
+async function fetchShanghaiScfa(source: Source): Promise<Article[]> {
+  const articles: Article[] = [];
+  const seen = new Set<string>();
+  try {
+    for (const category of ['news', 'notice', 'focus', 'research']) {
+      for (let page = 1; page <= 2 && articles.length < MAX_ARTICLES_PER_SOURCE; page++) {
+        const url = `http://train.shanghaiscfa.com/scfa_cms/api/public/category/${category}/articles?current=${page}&size=20`;
+        const response = await fetchHtml(url, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(SOURCE_PAGE_TIMEOUT_MS),
+        });
+        const payload = await response.json() as any;
+        const records = payload?.data?.records || [];
+        if (records.length === 0) break;
+        for (const item of records) {
+          const id = String(item.id || '');
+          const title = String(item.title || '').trim();
+          if (!id || !title || seen.has(id)) continue;
+          seen.add(id);
+          const content = String(item.content || '');
+          articles.push({
+            title,
+            link: `http://www.shanghaiscfa.com/article.html?id=${id}`,
+            content,
+            excerpt: String(item.summary || content.replace(/<[^>]*>/g, '')).slice(0, 200),
+            pub_date: item.publishTime ? new Date(item.publishTime) : nowToMinute(),
+            source_id: source.id,
+            source_name: source.name,
+            category: classifyArticle(title, content).section,
+            priority: source.priority,
+            weight: source.weight,
+          });
+        }
+      }
+    }
+    console.log(`✓ API: ${articles.length} articles from ${source.name}`);
+  } catch (error) {
+    throw new Error(`API failed: ${(error as Error).message}`);
+  }
+  return articles;
+}
+
+/**
+ * 国家金融监督管理总局：整站是 Angular 前端渲染，列表页 HTML 里只有 1 个 a 标签，
+ * 所以它长期被标成"抓不到"而停用。其实列表数据走内部 JSON 接口：
+ *   /cbircweb/DocInfo/SelectDocByItemIdAndChild?itemId=<栏目>&pageNum=<页>
+ * 栏目不写在路径上，用 source.url 的 ?itemId= 指定（默认 915 总局要闻）：
+ *   915 总局要闻 / 928 规范性文件 / 927 法律法规 / 917 联合发文
+ */
+async function fetchNfra(source: Source): Promise<Article[]> {
+  const articles: Article[] = [];
+  const itemId = /itemId=(\d+)/.exec(source.url)?.[1] || '915';
+  const seen = new Set<string>();
+  try {
+    for (let pageNum = 1; pageNum <= MAX_HTML_PAGES_PER_SOURCE && articles.length < MAX_ARTICLES_PER_SOURCE; pageNum++) {
+      // 分页参数是 pageIndex（不是 pageNum）：写成 pageNum 时接口不报错，
+      // 但每页都返回第一页，去重后永远只有 20 条。
+      const url = `https://www.nfra.gov.cn/cbircweb/DocInfo/SelectDocByItemIdAndChild?itemId=${itemId}&pageSize=20&pageIndex=${pageNum}`;
+      const response = await fetchHtml(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(SOURCE_PAGE_TIMEOUT_MS),
+      });
+      const payload = await response.json() as any;
+      const rows = payload?.data?.rows || [];
+      if (rows.length === 0) break;
+      for (const item of rows) {
+        const docId = String(item.docId || '');
+        const title = String(item.docSubtitle || item.docTitle || '').trim();
+        if (!docId || !title || seen.has(docId)) continue;
+        seen.add(docId);
+        // 接口给的是 "2026-11-13 17:58:09"，不带时区；直接 new Date 会被当成 UTC 或本地，
+        // 统一按北京时间拼成 ISO，避免文章日期整体偏移一天。
+        const raw = String(item.publishDate || '').trim();
+        const pubDate = raw ? new Date(`${raw.replace(' ', 'T')}+08:00`) : nowToMinute();
+        articles.push({
+          title,
+          link: `https://www.nfra.gov.cn/cn/view/pages/ItemDetail.html?docId=${docId}&itemId=${itemId}&generaltype=0`,
+          content: '',
+          excerpt: String(item.docSummary || '').replace(/<[^>]*>/g, '').slice(0, 200),
+          pub_date: Number.isNaN(pubDate.getTime()) ? nowToMinute() : pubDate,
+          source_id: source.id,
+          source_name: source.name,
+          category: classifyArticle(title, '').section,
+          priority: source.priority,
+          weight: source.weight,
+        });
+      }
+    }
+    console.log(`✓ API: ${articles.length} articles from ${source.name}`);
+  } catch (error) {
+    throw new Error(`API failed: ${(error as Error).message}`);
+  }
+  return articles;
+}
+
 // Map of source IDs to custom API fetchers
 const API_FETCHERS: Record<string, ApiFetcher> = {
   'dahecube': fetchDahecube,
   '36kr': fetch36kr,
   'ccxi': fetchCcxi,
+  'shanghai-scfa': fetchShanghaiScfa,
+  'nfra': fetchNfra,
+  'nfra-policy': fetchNfra,
 };
 
 // Minimum title length to consider as a real article

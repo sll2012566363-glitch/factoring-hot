@@ -1,10 +1,12 @@
-name: Monthly Report (1st, 9AM Beijing)
+name: Monthly Report (last day of month, 18:00 Beijing)
 
 on:
-  # 月刊每月 1 日上午 9 点（北京时间）自动生成并 upsert (year, month)。
-  # 与 daily-report.yml 的 daily/weekly 生成共用 generate-reports.ts monthly。
+  # 月刊固定在每月最后一天下午 6 点（北京时间 18:00 = UTC 10:00）生成。
+  # 早期版本在次月 1 日上午 9 点结算上月，与"月报在月末更新"不一致，这里改为月末出刊。
+  # 28-31 日各触发一次，由下面的 guard 判断"今天是否本月最后一天"，只有真末日才生成。
+  # 说明：月末 18:00 之后到 24:00 之间的新增资讯不计入本月刊，属既定出刊口径。
   schedule:
-    - cron: '0 1 1 * *'  # 01:00 UTC = 09:00 北京时间
+    - cron: '0 10 28-31 * *'  # 10:00 UTC = 18:00 北京时间
   workflow_dispatch:
 
 concurrency:
@@ -28,10 +30,29 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # 生成上一个月的月刊（每月 1 日结算上月），CLI 内部按 ISO 月份取数。
-      # generate-reports.ts monthly 默认生成当月；每月 1 日生成当月会几乎为空，
-      # 上月生成失败必须显式失败，不能用当月报告掩盖。
+      # 手动触发（workflow_dispatch）不过 guard，方便补跑任何一个月。
+      - name: Check whether today is the last day of the month
+        id: guard
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "手动触发，跳过月末判断"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          TODAY=$(date -u +%d)
+          TOMORROW=$(date -u -d "+1 day" +%d)
+          if [ "$TOMORROW" -lt "$TODAY" ]; then
+            echo "今天是本月最后一天（$TODAY 日），开始生成"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "今天是 $TODAY 日，明天是 $TOMORROW 日，非月末，跳过"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 月末出刊：生成"当月"月刊。generate-reports.ts monthly 默认取当月，
+      # upsert on (year, month)，重复触发只覆盖同一个月，不会产生脏数据。
       - name: Generate monthly report
+        if: steps.guard.outputs.run == 'true'
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -39,7 +60,5 @@ jobs:
           LLM_API_URL: ${{ secrets.LLM_API_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
         run: |
-          YEAR=$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y)
-          MONTH=$(date -u -d "$(date -u +%Y-%m-01) -1 month" %-m)
-          echo "Generating monthly report for $YEAR-$MONTH"
-          npx tsx src/scripts/generate-reports.ts monthly "$YEAR" "$MONTH"
+          echo "Generating monthly report for $(date -u +%Y-%m)"
+          npx tsx src/scripts/generate-reports.ts monthly

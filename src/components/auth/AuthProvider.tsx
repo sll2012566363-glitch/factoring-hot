@@ -1,0 +1,163 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { cloud, type Profile } from '@/lib/cloud';
+import { ensureProfile, loadMyProfile } from '@/lib/account';
+import LoginPanel from '@/components/auth/LoginPanel';
+
+type SessionLike = {
+  user: {
+    id: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
+};
+
+type AuthContextValue = {
+  session: SessionLike | null;
+  profile: Profile | null;
+  loading: boolean;
+  isAdmin: boolean;
+  loginOpen: boolean;
+  openLogin: () => void;
+  closeLogin: () => void;
+  refreshProfile: () => Promise<void>;
+  signOut: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function cleanCallbackUrl() {
+  const url = new URL(window.location.href);
+  for (const key of ['code', 'state', 'provider', 'error']) url.searchParams.delete(key);
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<SessionLike | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loginOpen, setLoginOpen] = useState(false);
+
+  const applySession = useCallback(async (nextSession: SessionLike | null) => {
+    setSession(nextSession);
+    if (!nextSession) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+    const ensured = await ensureProfile(nextSession);
+    const resolved = ensured ?? (await loadMyProfile(nextSession.user.id));
+    setProfile(resolved);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function boot() {
+      const url = new URL(window.location.href);
+      const hasCallback = url.searchParams.has('code') || url.searchParams.has('error');
+
+      if (hasCallback) {
+        const provider = url.searchParams.get('provider');
+        if (provider === 'workbuddy') {
+          try {
+            const result = await cloud.auth.handleWorkBuddyCallback();
+            if (result.error) {
+              console.error('WorkBuddy 登录回调失败:', result.error);
+            } else if (result.data) {
+              cleanCallbackUrl();
+              if (!cancelled) await applySession(result.data as SessionLike);
+              return;
+            }
+          } catch (error) {
+            console.error('WorkBuddy 登录回调异常:', error);
+          }
+        }
+      }
+
+      try {
+        const { data } = await cloud.auth.getSession();
+        if (!cancelled) await applySession((data as SessionLike | null) ?? null);
+      } catch {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    boot();
+
+    const unsubscribe = cloud.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+      if (event === 'SIGNED_OUT') {
+        setSession(null);
+        setProfile(null);
+        setLoading(false);
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        void applySession((nextSession as SessionLike | null) ?? null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [applySession]);
+
+  const refreshProfile = useCallback(async () => {
+    const { data } = await cloud.auth.getSession();
+    if (data) await applySession(data as SessionLike);
+  }, [applySession]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await cloud.auth.signOut();
+    } finally {
+      setSession(null);
+      setProfile(null);
+    }
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      profile,
+      loading,
+      isAdmin: profile?.role === 'admin' && profile.status === 'active',
+      loginOpen,
+      openLogin: () => setLoginOpen(true),
+      closeLogin: () => setLoginOpen(false),
+      refreshProfile,
+      signOut,
+    }),
+    [session, profile, loading, loginOpen, refreshProfile, signOut]
+  );
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <LoginPanel
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSignedIn={async (next) => {
+          await applySession(next as SessionLike);
+          setLoginOpen(false);
+        }}
+      />
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  return context;
+}

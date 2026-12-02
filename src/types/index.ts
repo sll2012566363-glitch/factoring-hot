@@ -79,6 +79,8 @@ export interface DailyReport {
   generated_at: string;
   requested_date?: string;
   is_stale?: boolean;
+  /** 请求的那一期尚未到出刊时间时，给出预计出刊时间（ISO，带 +08:00）。 */
+  pending_publish_at?: string | null;
 }
 
 export interface ReportSection {

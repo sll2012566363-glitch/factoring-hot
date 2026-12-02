@@ -4,12 +4,14 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
+import AccountMenu from '@/components/account/AccountMenu';
 
-/** 主导航：参考站采用单层横向导航，条目控制在 8 条以内以保证单行不换行。 */
+/** 主导航：区域观察位于主题追踪与行业日报之间，单行横向滚动。 */
 const MAIN_NAV = [
   { href: '/', label: '编辑精选' },
   { href: '/all', label: '实时动态' },
   { href: '/topics', label: '主题追踪' },
+  { href: '/regions', label: '区域观察' },
   { href: '/report', label: '行业日报' },
   { href: '/report/weekly', label: '周度复盘' },
   { href: '/report/monthly', label: '月度观察' },
@@ -60,7 +62,7 @@ export default function Header() {
                 <Search size={15} />
               </button>
             </form>
-            <Link href="/agent" className="btn-line">RSS / API 接入</Link>
+            <AccountMenu />
           </div>
         </div>
       </div>

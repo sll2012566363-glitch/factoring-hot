@@ -99,7 +99,7 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
           {reviewCount ? <span>待复核 {reviewCount} 篇</span> : null}
           <span>
             {report.is_stale
-              ? `当前展示 ${report.report_date} 的最近一期`
+              ? `当前展示 ${report.report_date} 的最近一期${report.pending_publish_at ? '（今日日报 18:00 出刊）' : ''}`
               : `生成于 ${new Date(report.generated_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}
           </span>
         </div>

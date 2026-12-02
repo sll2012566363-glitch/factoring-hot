@@ -17,6 +17,87 @@ export type FeedbackInsert = {
   contact?: string | null;
 };
 
+export type UserRole = 'member' | 'admin';
+export type UserStatus = 'active' | 'disabled';
+
+export type Profile = {
+  user_id: string;
+  display_name: string;
+  email: string;
+  phone: string;
+  org: string;
+  role: UserRole;
+  status: UserStatus;
+  created_at: string;
+  last_seen_at: string;
+};
+
+export type ArticleViewRow = {
+  id: number;
+  owner_id: string | null;
+  session_id: string;
+  article_id: string;
+  article_title: string;
+  source_name: string;
+  path: string;
+  referrer: string;
+  created_at: string;
+};
+
+export type ArticleViewInsert = {
+  session_id: string;
+  article_id: string;
+  article_title: string;
+  source_name?: string;
+  path?: string;
+  referrer?: string;
+};
+
+export type ArticleLikeRow = {
+  id: number;
+  owner_id: string;
+  article_id: string;
+  article_title: string;
+  created_at: string;
+};
+
+export type ArticleLikeInsert = {
+  article_id: string;
+  article_title: string;
+};
+
+export type AdminOverview = {
+  users: number;
+  active_users_7d: number;
+  views_today: number;
+  views_7d: number;
+  views_total: number;
+  likes_total: number;
+  likes_7d: number;
+};
+
+export type AdminTopArticle = {
+  article_id: string;
+  article_title: string;
+  view_count: number;
+  like_count: number;
+  last_viewed_at: string;
+};
+
+export type AdminActivity = {
+  kind: string;
+  article_id: string;
+  article_title: string;
+  actor: string;
+  actor_role: string;
+  created_at: string;
+};
+
+export type AdminUser = Profile & {
+  view_count: number;
+  like_count: number;
+};
+
 type Database = {
   public: {
     Tables: {
@@ -26,16 +107,35 @@ type Database = {
         Update: Partial<FeedbackInsert>;
         Relationships: [];
       };
+      profiles: {
+        Row: Profile;
+        Insert: Partial<Profile>;
+        Update: Partial<Profile>;
+        Relationships: [];
+      };
+      article_views: {
+        Row: ArticleViewRow;
+        Insert: ArticleViewInsert & { owner_id?: string | null };
+        Update: Partial<ArticleViewInsert>;
+        Relationships: [];
+      };
+      article_likes: {
+        Row: ArticleLikeRow;
+        Insert: ArticleLikeInsert & { owner_id?: string };
+        Update: Partial<ArticleLikeInsert>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    // 云函数由 supabase-js 的 rpc 透传，具体返回结构在 src/lib/account.ts 里收口。
+    Functions: Record<string, { Args?: Record<string, unknown>; Returns: unknown }>;
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };
 };
 
 /**
- * 云服务客户端（全站只初始化一次，Database / LLM 共用）。
+ * 云服务客户端（全站只初始化一次，Database / Auth / LLM 共用）。
  *
  * 这三个值来自 workbuddy_cloud_service 的 publicConfig，属于可公开的客户端配置：
  * endpoint 是当前应用的发布域名，publishableKey 只标识应用、本身不含权限，

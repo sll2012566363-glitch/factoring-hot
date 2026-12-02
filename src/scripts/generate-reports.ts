@@ -3,6 +3,7 @@ import { hasFullContent } from '@/lib/content-quality';
 import { MUST_READ_MIN_SCORE, PUBLISH_MIN_SCORE } from '@/lib/content-policy';
 import { argsAfterScript, isScriptInvoked } from '@/lib/script-entry';
 import { keepProcessAlive } from '@/lib/keep-process-alive';
+import { isDue, notDueReason } from '@/lib/report-schedule';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -96,6 +97,13 @@ function getTopSources(articles: any[], limit: number) {
 export async function generateDailyReport(dateStr?: string) {
   const bj = getBeijingDate();
   const date = dateStr || bj.toISOString().split('T')[0];
+
+  // 出刊闸门：日报每天 18:00（北京时间）才出刊。18:00 之前一律不生成——
+  // 否则当天大半截还没发生，出来的是一份残缺的日报，而且会被前端当成"今天这一期"。
+  if (!isDue(date)) {
+    console.log(`⏸ ${notDueReason('daily', date)}；跳过。`);
+    return null;
+  }
 
   console.log(` Generating daily report for ${date}...`);
 
@@ -206,6 +214,14 @@ export async function generateWeeklyReport(year: number, week: number) {
 
   const previousReport = await existingReport('weekly_reports', { year, week_number: week });
   const periodEnd = new Date(endDate.getTime() - 86400000).toISOString().split('T')[0];
+
+  // 出刊闸门：周报只在周日 18:00 出刊。周三、周四调用时统计周期还没结束，
+  // 生成出来的是一份半周的周报，所以一律拦下。
+  if (!isDue(periodEnd)) {
+    console.log(`⏸ ${notDueReason('weekly', periodEnd)}；跳过。`);
+    return null;
+  }
+
   if (!allowRebuildClosedPeriod(previousReport, periodEnd)) {
     console.log(`⏭ Weekly report ${year}-W${week} is a closed snapshot; set FORCE_REPORT_REBUILD=true to rebuild.`);
     return previousReport;
@@ -316,6 +332,14 @@ export async function generateMonthlyReport(year: number, month: number) {
 
   const previousReport = await existingReport('monthly_reports', { year, month });
   const periodEnd = new Date(endDate.getTime() - 86400000).toISOString().split('T')[0];
+
+  // 出刊闸门：月报只在当月最后一天 18:00 出刊。
+  // 这条以前缺失，导致 2026-12-02 就把"十二月刊"生成出来了——12 月才过两天。
+  if (!isDue(periodEnd)) {
+    console.log(`⏸ ${notDueReason('monthly', periodEnd)}；跳过。`);
+    return null;
+  }
+
   if (!allowRebuildClosedPeriod(previousReport, periodEnd)) {
     console.log(`⏭ Monthly report ${year}-${month} is a closed snapshot; set FORCE_REPORT_REBUILD=true to rebuild.`);
     return previousReport;
@@ -461,12 +485,10 @@ if (isScriptInvoked(/generate-reports/)) {
   } else if (command === 'weekly') {
     const year = parseInt(args[1]) || getBeijingDate().getFullYear();
     const week = parseInt(args[2]) || getISOWeekNumber(getBeijingDate());
-    // The existing GitHub Actions workflow invokes the weekly command only.
-    // Generate the open month here as well so monthly data stays fresh without
-    // requiring a second scheduler or a workflow-permission change.
-    const bj = getBeijingDate();
-    keepProcessAlive(generateWeeklyReport(year, week)
-      .then(() => generateMonthlyReport(bj.getFullYear(), bj.getMonth() + 1))).catch(fail);
+    // 周刊只出周报。早期这里顺带重算当月月报，本意是"让月报不至于空白"，
+    // 代价是月报的更新时间变成每个周日，和"月报每月最后一天出刊"的口径冲突。
+    // 现在月报由 monthly-report.yml 在月末 18:00 单独出刊（含月末判断），此处不再耦合。
+    keepProcessAlive(generateWeeklyReport(year, week)).catch(fail);
   } else if (command === 'monthly') {
     const year = parseInt(args[1]) || getBeijingDate().getFullYear();
     const month = parseInt(args[2]) || (getBeijingDate().getMonth() + 1);

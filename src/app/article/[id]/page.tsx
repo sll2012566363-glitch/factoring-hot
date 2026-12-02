@@ -8,6 +8,8 @@ import { assessContentQuality, contentQualityFields } from '@/lib/content-qualit
 import { formatRelativeTime, formatDateSafe } from '@/lib/date-utils';
 import AppShell from '@/components/AppShell';
 import AiBrief from '@/components/AiBrief';
+import ViewTracker from '@/components/article/ViewTracker';
+import ArticleActions from '@/components/article/ArticleActions';
 import { cleanDisplayTitle } from '@/lib/display-title';
 
 const supabase = createClient(
@@ -134,6 +136,11 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
   return (
     <AppShell wide>
+      <ViewTracker
+        articleId={article.id}
+        articleTitle={cleanDisplayTitle(article.title)}
+        sourceName={article.source_name}
+      />
       <article>
         <header className="article-head">
         <div className="article-source">
@@ -227,6 +234,10 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           <div className="flex items-center justify-between">
             <div className="text-xs text-[var(--muted)]">来源：{article.source_name}</div>
             <div className="flex items-center gap-3">
+              <ArticleActions
+                articleId={article.id}
+                articleTitle={cleanDisplayTitle(article.title)}
+              />
               <Link href="/" className="soft-button">返回精选</Link>
               <a href={`https://github.com/sll2012566363-glitch/factoring-hot/issues/new?title=${encodeURIComponent(`正文质量反馈：${article.title}`)}`} target="_blank" rel="noopener noreferrer" className="soft-button">反馈正文问题</a>
               <a href={article.link} target="_blank" rel="noopener noreferrer"

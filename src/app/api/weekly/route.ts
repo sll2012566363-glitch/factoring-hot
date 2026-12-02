@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/public-api-utils';
+import { isDue, isoWeekSunday, publishAt } from '@/lib/report-schedule';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -41,6 +42,13 @@ export async function GET(request: NextRequest) {
     if (Number.isNaN(weekNum) || weekNum < 1 || weekNum > 53) {
       return NextResponse.json({ error: 'week must be 1-53' }, { status: 400 });
     }
+    // 周报只在周日 18:00 出刊：本周还没过完时，即使库里有记录也不对外。
+    if (!isDue(isoWeekSunday(year, weekNum))) {
+      return NextResponse.json(
+        { error: 'Weekly report not published yet', publish_at: publishAt(isoWeekSunday(year, weekNum)) },
+        { status: 404 },
+      );
+    }
     // Single report lookup
     const { data, error } = await supabase
       .from('weekly_reports')
@@ -67,9 +75,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  // 把还没到出刊时间的期次从列表里摘掉，避免列表出现"本周周报"这种提前货。
+  const published = (data || []).filter((r: any) => isDue(isoWeekSunday(r.year, r.week_number)));
+
   return NextResponse.json({
-    reports: data || [],
+    reports: published,
     year,
-    total: (data || []).length,
+    total: published.length,
   }, { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=900' } });
 }

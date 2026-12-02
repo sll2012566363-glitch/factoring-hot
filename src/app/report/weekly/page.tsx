@@ -3,6 +3,7 @@
 import AppShell from '@/components/AppShell';
 import { PeriodReportView } from '@/components/PeriodReportView';
 import { useState, useEffect } from 'react';
+import { Clock } from 'lucide-react';
 
 interface WeeklyReport {
   id: string;
@@ -28,6 +29,7 @@ export default function WeeklyReportPage() {
   const [selected, setSelected] = useState<WeeklyReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [currentYear, setCurrentYear] = useState(
     new Date().getFullYear()
   );
@@ -66,6 +68,14 @@ export default function WeeklyReportPage() {
       if (res.ok) {
         const data = await res.json();
         setSelected(data);
+        setNotice(null);
+      } else if (res.status === 404) {
+        // 本周还没到周日 18:00，接口会明确告诉周刊没出刊——不要显示成"空白"
+        const info = await res.json().catch(() => ({}));
+        setSelected(null);
+        setNotice(info?.publish_at
+          ? `第 ${week} 周的周报尚未出刊，预计 ${new Date(info.publish_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })} 发布。`
+          : `第 ${week} 周的周报尚未出刊。`);
       }
     } catch { /* ignore */ }
     finally { setDetailLoading(false); }
@@ -123,9 +133,11 @@ export default function WeeklyReportPage() {
           <p className="page-eyebrow">Weekly review</p>
           <h1 className="page-title">保理行业周度复盘</h1>
           <p className="page-description">每周聚合行业事件，帮助你看到短期噪声之外的趋势。</p>
+          <p className="page-note"><Clock size={12} /> 每周日 18:00（北京时间）出刊</p>
         </header>
 
         <div className="min-w-0">
+          {notice ? <p className="mb-4 border border-[var(--line)] bg-[var(--bg-2)] px-4 py-3 text-sm text-[var(--ink-2)]">{notice}</p> : null}
           {detailLoading ? (
             <div className="text-center py-12 text-[var(--muted)]">加载中...</div>
           ) : (
