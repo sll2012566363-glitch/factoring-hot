@@ -9,7 +9,7 @@ jobs:
     steps:
       - name: Check production surface
         run: |
-          set -uo pipefail
+          set -u
           BASE="https://factoring-hot.vercel.app"
           FAIL=0
 
@@ -19,7 +19,7 @@ jobs:
           for path in / /all /report /report/weekly /report/monthly /topics /regions /about; do
             f="/tmp/page$(echo "$path" | tr '/' '_').html"
             code=$(curl -s -o "$f" -w "%{http_code}" --max-time 40 "$BASE$path")
-            hits=$(grep -oE "$BANNED" "$f" | wc -l | tr -d ' ')
+            hits=$( (grep -oE "$BANNED" "$f" || true) | wc -l | tr -d ' ')
             echo "$path  状态=$code  违禁命中=$hits  字节=$(wc -c < "$f" | tr -d ' ')"
             [ "$code" = "200" ] || FAIL=1
             [ "$hits" = "0" ] || FAIL=1
@@ -37,6 +37,6 @@ jobs:
             | python3 -c "import sys,json;d=json.load(sys.stdin);print('total=',d.get('total'),'tiers=',sorted({i.get('reviewTier') for i in d.get('items',[])}))"
 
           echo "--- 报告正文抽样 ---"
-          grep -oE "共收录[0-9]+篇[^<]{0,12}" "/tmp/page_report.html" | head -3
+          grep -oE "共收录[0-9]+篇[^<]{0,12}" "/tmp/page_report.html" | head -3 || true
 
           exit $FAIL
