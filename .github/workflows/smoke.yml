@@ -52,7 +52,7 @@ jobs:
             [ "$code" = "200" ] || FAIL=1
           done
           python3 - <<'PY' || FAIL=1
-          import json
+          import json, re
           d = json.load(open('/tmp/doc_openapi-v1.json'))
           assert d.get('openapi', '').startswith('3.'), d.get('openapi')
           paths = d.get('paths', {})
@@ -60,6 +60,19 @@ jobs:
           missing = [p for p in need if p not in paths]
           assert not missing, missing
           print('openapi paths=', len(paths))
+
+          # 接入页四个 Tab 必须都在，且 llms.txt 提到 MCP 与 feed
+          html = open('/tmp/doc_agent', encoding='utf-8').read()
+          tabs = re.findall(r'role="tab"', html)
+          assert len(tabs) >= 4, f'role=tab 只有 {len(tabs)} 个'
+          for word in ['Agent Skill', 'MCP', 'RSS', 'REST API']:
+              assert word in html, word
+          print('agent tabs=', len(tabs))
+
+          llms = open('/tmp/doc_llms.txt', encoding='utf-8').read()
+          for word in ['/api/v1', '/api/mcp', '/feed.xml']:
+              assert word in llms, word
+          print('llms.txt 长度=', len(llms))
           PY
 
           echo "--- REST API v1 ---"
