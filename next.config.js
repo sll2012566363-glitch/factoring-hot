@@ -37,9 +37,13 @@ const nextConfig = {
         // 会 302 到 open.weixin.qq.com）。原策略只有 default-src 'self'，
         // 没写 frame-src 就继承 default-src，第三方 iframe 一律被拦——表现是
         // 二维码区域一片空白。
-        { key: 'Content-Security-Policy', value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; frame-src 'self' https://www.workbuddy.cn https://open.weixin.qq.com; connect-src 'self' https://*.supabase.co https://www.workbuddy.cn https://*.workbuddy.host; upgrade-insecure-requests" },
+        //
+        // frame-ancestors 从 'none' 放宽到 'self'：扫码确认后，微信会把 iframe
+        // 跳到 /login/wechat 换会话，那一跳是「本站的页面被本站的 iframe 加载」，
+        // 'none' 会把它拦成 refused to connect。'self' 仍然挡住所有外站嵌套。
+        { key: 'Content-Security-Policy', value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; frame-src 'self' https://www.workbuddy.cn https://open.weixin.qq.com; connect-src 'self' https://*.supabase.co https://www.workbuddy.cn https://*.workbuddy.host; upgrade-insecure-requests" },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
-        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
       ],
