@@ -29,7 +29,6 @@ export async function GET(request: NextRequest) {
     .single();
 
   // If not found, fall back to the most recent report
-  let isStale = false;
   if (error || !report) {
     const { data: latestReport, error: latestError } = await supabase
       .from('daily_reports')
@@ -43,10 +42,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Report not found' }, { status: 404 });
     }
     report = latestReport;
-    isStale = report.report_date !== targetDate;
   }
 
   const requestedDue = isDue(requestedDate);
+  // 是否"给的不是你要的那一期"，要以用户请求的日期为准。
+  // 18:00 前请求今天时，targetDate 已被压到昨天，若拿 targetDate 比对会得出 false，
+  // 前端就不会提示"当前展示的是上一期"，等于把旧报告伪装成今天。
+  const isStale = report.report_date !== requestedDate;
 
   return NextResponse.json({
     ...report,
