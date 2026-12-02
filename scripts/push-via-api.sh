@@ -8,6 +8,10 @@
 # 只上传真正变了的文件（git 的 blob sha 是内容哈希，两边算法一致，可以直接比）。
 set -euo pipefail
 
+# gh 从 stdin 读东西时会一直挂着（表现为「跑很久没有任何输出」）。
+# 提交信息走 $1，不需要 stdin，直接断掉，避免后台执行时无声挂死。
+exec </dev/null
+
 REPO="sll2012566363-glitch/factoring-hot"
 cd "$(dirname "$0")/.."
 
