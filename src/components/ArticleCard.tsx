@@ -5,9 +5,11 @@ import { ArrowUpRight } from 'lucide-react';
 import { Article } from '@/types';
 import { formatDateSafe, formatRelativeTime } from '@/lib/date-utils';
 import { cleanDisplayTitle } from '@/lib/display-title';
+import { toTierScore } from '@/lib/score-tier';
 
 export default function ArticleCard({ article, categoryName }: { article: Article; categoryName?: string }) {
-  const score = article.score == null ? null : Math.round(article.score);
+  // 展示用五档分（100/90/80/70/60）；原始分仍留在 article.score 里做排序。
+  const score = toTierScore(article.score);
   // 时间展示：优先显示本站真实收录时间（created_at），避免来源只提供日期、
   // 被存成 UTC 00:00、转北京时间后变成"08:00"的假象。当天收录的显示相对
   // 时间（"x分钟前/x小时前"）强化实时感；更早的显示绝对收录时刻（含时分）。

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { Article, EventCluster } from '@/types';
 import { cleanDisplayTitle } from '@/lib/display-title';
+import { formatTierScore, toTierScore } from '@/lib/score-tier';
 
 /**
  * 编辑精选 ＝ 今日版面。
@@ -191,7 +192,7 @@ export default function HomeClient({
       desks,
       topCategoryName: topCategory ? SECTION_NAMES[topCategory[0]] || topCategory[0] : '',
       topCategoryCount: topCategory ? topCategory[1] : 0,
-      maxScore: ranked[0]?.score ? Math.round(ranked[0].score) : 0,
+      maxScore: toTierScore(ranked[0]?.score) ?? 0,
       backIssueDays: [...backIssues.entries()].slice(0, 3),
       editionLabel: formatDateLabel(new Date().toISOString()),
     };
@@ -253,7 +254,7 @@ export default function HomeClient({
           <article className="lead-main">
             <div className="lead-main-label">
               <span className="lead-tag">{SECTION_NAMES[lead.category] || '行业信号'}</span>
-              <span className="lead-score">{Math.round(lead.score || 0)} 分</span>
+              <span className="lead-score">{formatTierScore(lead.score)}</span>
             </div>
             <h2><Link href={`/article/${lead.id}`}>{cleanDisplayTitle(lead.title)}</Link></h2>
             <p>{shortReason(lead, 180)}</p>
@@ -274,7 +275,7 @@ export default function HomeClient({
                 <p>{shortReason(article, 72)}</p>
                 <div className="lead-side-foot">
                   <span>{article.source_name}</span>
-                  <span>{Math.round(article.score || 0)} 分</span>
+                  <span>{formatTierScore(article.score)}</span>
                 </div>
               </article>
             ))}
@@ -318,7 +319,7 @@ export default function HomeClient({
                     <p>{shortReason(desk.lead, 84)}</p>
                     <div className="desk-meta">
                       <span>{desk.lead.source_name}</span>
-                      <span>{Math.round(desk.lead.score || 0)} 分</span>
+                      <span>{formatTierScore(desk.lead.score)}</span>
                     </div>
                   </article>
                 )}
@@ -348,7 +349,7 @@ export default function HomeClient({
               <article className="event-card" key={ev.id}>
                 <div className="event-card-top">
                   <span className="event-badge">{ev.source_count} 家报道</span>
-                  {ev.max_score != null && ev.max_score > 0 && <span className="event-card-score">{Math.round(ev.max_score)} 分</span>}
+                  {toTierScore(ev.max_score) !== null && <span className="event-card-score">{formatTierScore(ev.max_score)}</span>}
                 </div>
                 <h3><Link href={ev.primary_article_id ? `/article/${ev.primary_article_id}` : '/topics'}>{ev.primary_title}</Link></h3>
                 <div className="event-card-foot"><span>{ev.cluster_date} · 多信源交叉印证</span><Link href="/topics" aria-label="查看事件详情"><ArrowUpRight size={13} /></Link></div>

@@ -4,6 +4,7 @@ import AppShell from '@/components/AppShell';
 import { formatDateDaySafe } from '@/lib/date-utils';
 import { hasFullContent } from '@/lib/content-quality';
 import { cleanDisplayTitle } from '@/lib/display-title';
+import { toTierScore } from '@/lib/score-tier';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -115,9 +116,12 @@ export default async function TopicsPage() {
   // 北京时间展示（固定 Asia/Shanghai，避免 Vercel UTC 服务器导致日期错位）
   const formatDate = (dateStr: string) => formatDateDaySafe(dateStr);
 
-  const scoreColor = (score: number) => {
-    if (score >= 80) return 'bg-[var(--red-soft)] text-[var(--red)]';
-    if (score >= 60) return 'bg-[var(--gold-soft)] text-[var(--gold)]';
+  // 配色按对外档位来：100/90 红（必读/重点），80 金，70/60 灰。
+  const scoreColor = (raw: number) => {
+    const tier = toTierScore(raw);
+    if (tier === null) return 'bg-[var(--bg-2)] text-[var(--muted)]';
+    if (tier >= 90) return 'bg-[var(--red-soft)] text-[var(--red)]';
+    if (tier >= 80) return 'bg-[var(--gold-soft)] text-[var(--gold)]';
     return 'bg-[var(--bg-2)] text-[var(--muted)]';
   };
 
@@ -191,9 +195,9 @@ export default async function TopicsPage() {
                         )}
 
                         {/* Score badge */}
-                        {cluster.max_score > 0 && (
+                        {toTierScore(cluster.max_score) !== null && (
                           <span className={`inline-flex items-center px-2 py-0.5 font-medium ${scoreColor(cluster.max_score)}`}>
-                            最高 {Math.round(cluster.max_score)} 分
+                            最高 {toTierScore(cluster.max_score)} 分
                           </span>
                         )}
 
@@ -238,9 +242,9 @@ export default async function TopicsPage() {
                           >
                             <span className="w-1 h-1 rounded-full bg-[var(--muted)] group-hover:bg-[var(--brand)] flex-shrink-0" />
                             <span className="truncate">{article.title}</span>
-                            {article.score != null && (
+                            {toTierScore(article.score) !== null && (
                               <span className="text-xs text-[var(--muted)] flex-shrink-0">
-                                {Math.round(article.score)}分
+                                {toTierScore(article.score)}分
                               </span>
                             )}
                             <span className="text-xs text-[var(--muted)] flex-shrink-0 ml-auto hidden sm:inline">

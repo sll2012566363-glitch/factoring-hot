@@ -1027,3 +1027,16 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   .editor-note{padding:14px}
   .desk-grid{gap:22px}
 }
+
+/* ── 评分档位图例 ─────────────────────────────────────── */
+.tier-legend{display:grid;gap:0;border-top:1px solid var(--line)}
+.tier-legend li{display:grid;grid-template-columns:52px 84px 1fr;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.tier-dot{display:inline-flex;align-items:center;justify-content:center;width:40px;height:24px;font-family:var(--serif);font-size:13px;font-weight:700;letter-spacing:.02em;color:#fff;background:var(--muted)}
+.tier-100{background:var(--red)}
+.tier-90{background:var(--navy)}
+.tier-80{background:var(--gold)}
+.tier-70{background:var(--ink-2)}
+.tier-60{background:var(--muted)}
+.tier-name{font-weight:600;color:var(--ink)}
+.tier-desc{color:var(--muted);line-height:1.6}
+@media (max-width:640px){.tier-legend li{grid-template-columns:52px 1fr;gap:6px 10px}.tier-desc{grid-column:2}}

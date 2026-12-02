@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import AppShell from '@/components/AppShell';
+import { SCORE_TIERS, TIER_LABELS } from '@/lib/score-tier';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -68,6 +69,23 @@ export default async function AboutPage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section className="surface p-5 mb-4">
+          <h2 className="section-title mb-2">评分口径</h2>
+          <p className="text-sm text-[var(--muted)] leading-relaxed mb-4">
+            每篇文章只给五个档位分，不再出现零点几分这种没法比较的数字。档位表示它在当期素材里的相对位置，
+            不是对文章本身的绝对评价。
+          </p>
+          <ul className="tier-legend">
+            {SCORE_TIERS.map((tier) => (
+              <li key={tier}>
+                <span className={`tier-dot tier-${tier}`}>{tier}</span>
+                <span className="tier-name">{TIER_LABELS[tier].name}</span>
+                <span className="tier-desc">{TIER_LABELS[tier].desc}</span>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className="surface p-5 mb-4">

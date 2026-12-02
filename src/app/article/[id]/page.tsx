@@ -10,6 +10,7 @@ import AppShell from '@/components/AppShell';
 import AiBrief from '@/components/AiBrief';
 import ViewTracker from '@/components/article/ViewTracker';
 import ArticleActions from '@/components/article/ArticleActions';
+import { TIER_LABELS, tierName, toTierScore } from '@/lib/score-tier';
 import { cleanDisplayTitle } from '@/lib/display-title';
 
 const supabase = createClient(
@@ -148,8 +149,10 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           <span className="feed-tag">{sectionName}</span>
           {article.status === 'pending' && <span className="feed-tag review-tag">待复核线索</span>}
           <span>{article.source_name}</span>
-          {article.score != null && (
-            <span className="feed-item-score">{Math.round(article.score)} 分</span>
+          {toTierScore(article.score) !== null && (
+            <span className="feed-item-score" title={TIER_LABELS[toTierScore(article.score)!].desc}>
+              {toTierScore(article.score)} 分 · {tierName(toTierScore(article.score))}
+            </span>
           )}
           <time className="text-xs text-[var(--muted)]" dateTime={article.pub_date}>
             {formatDate(pubDate)}
@@ -185,7 +188,11 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
         {/* Score dimensions */}
         {article.score_dimensions && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 my-6">
+          <div className="mb-6">
+          <p className="text-xs text-[var(--muted)] mb-2">
+            评分构成 · 各维度原始加权分（合计 {Math.round(article.score ?? 0)}，用于内部排序；对外档位分由该合计换算）
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {DIM_ORDER
               .map((dim) => [dim, (article.score_dimensions as Record<string, number>)[dim]] as const)
               .filter(([, val]) => typeof val === 'number')
@@ -202,6 +209,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                 </div>
               );
             })}
+          </div>
           </div>
         )}
 

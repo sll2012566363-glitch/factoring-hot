@@ -1,6 +1,7 @@
 'use client';
 
 import { cleanDisplayTitle, cleanInlineText } from '@/lib/display-title';
+import { toTierScore } from '@/lib/score-tier';
 
 /** 五个板块的序号与色标：色标只用于竖条，不再用填充色块，保持报纸感。 */
 const SECTION_META: Record<string, { label: string; short: string; index: string }> = {
@@ -78,7 +79,7 @@ export function PeriodReportView({ type, report }: PeriodReportViewProps) {
           <Metric
             value={isWeekly
               ? `${Math.max(1, Math.ceil((report.total_articles || 0) / 8))} min`
-              : report.monthly_overview?.avg_score || '—'}
+              : (toTierScore(report.monthly_overview?.avg_score) ?? '—')}
             label={isWeekly ? '建议阅读' : '平均关注度'}
           />
           <Metric value={totalArticles} label="篇依据文章" />
@@ -252,7 +253,7 @@ function ArticleMeta({ article }: { article: any }) {
     <span className="rpt-meta">
       {article.source_name && <span>{article.source_name}</span>}
       {article.pub_date && <span>{String(article.pub_date).slice(0, 10)}</span>}
-      {article.score != null && <span className="rpt-meta-score">{Math.round(article.score)} 分关注度</span>}
+      {toTierScore(article.score) !== null && <span className="rpt-meta-score">{toTierScore(article.score)} 分关注度</span>}
       {article.review_tier === 'signal' && <span className="rpt-meta-score">待复核线索</span>}
     </span>
   );

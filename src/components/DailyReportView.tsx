@@ -2,6 +2,7 @@
 
 import { Article, DailyReport, ReportSection } from '@/types';
 import { cleanDisplayTitle, cleanInlineText } from '@/lib/display-title';
+import { toTierScore } from '@/lib/score-tier';
 
 type DailySection = ReportSection & { tier?: string; signals?: string[] };
 
@@ -49,8 +50,8 @@ function ReportSectionView({ section }: { section: DailySection }) {
               <span className="rpt-meta">
                 <span>{article.source_name}</span>
                 {article.pub_date && <span>{String(article.pub_date).slice(0, 10)}</span>}
-                {id !== 'source_signals' && article.score != null && (
-                  <span className="rpt-meta-score">{Math.round(article.score)} 分</span>
+                {id !== 'source_signals' && toTierScore(article.score) !== null && (
+                  <span className="rpt-meta-score">{toTierScore(article.score)} 分</span>
                 )}
               </span>
               {article.excerpt && <span className="rpt-excerpt" style={{ display: 'block' }}>{cleanInlineText(article.excerpt)}</span>}
