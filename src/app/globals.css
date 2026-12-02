@@ -326,6 +326,60 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 }
 .event-card-score{color:var(--gold);font-weight:600}
 
+/* ── 主题追踪 · 行业议题 ─────────────────────────────── */
+.issue-board{margin-top:38px}
+.issue-board-head{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:14px;margin-bottom:6px;
+}
+.issue-board-head h2{
+  margin:0;font-family:var(--serif);font-size:21px;font-weight:600;
+  color:var(--navy);padding-left:14px;border-left:4px solid var(--red);
+}
+.issue-board-head span{color:var(--ink-2);font-size:13.5px}
+.issue-board-note{
+  margin:0 0 16px;color:var(--ink-2);font-size:13px;line-height:1.75;
+  max-width:760px;
+}
+.issue-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.issue-card{
+  display:flex;flex-direction:column;gap:9px;
+  padding:18px 20px;border:1px solid var(--line);background:#fff;
+  transition:.18s;
+}
+.issue-card:hover{
+  border-color:var(--navy);
+  box-shadow:0 6px 20px rgba(28,63,129,.1);
+}
+.issue-card-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding-bottom:9px;border-bottom:1px solid var(--line);
+}
+.issue-card-head h3{
+  margin:0;font-family:var(--serif);font-size:17px;font-weight:600;
+  color:var(--navy);line-height:1.45;
+}
+.issue-card-count{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.issue-card-note{
+  margin:0;color:var(--ink-2);font-size:12.5px;line-height:1.65;
+  /* 固定两行高度，避免左右两列的条目起始线错位 */
+  min-height:calc(1.65em * 2);
+}
+.issue-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+.issue-item{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.6}
+.issue-item-mark{flex:0 0 auto;width:4px;height:4px;margin-top:8px;background:var(--gold)}
+.issue-item-title{
+  flex:1;min-width:0;color:var(--ink);
+  display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+}
+.issue-item-title:hover{color:var(--red)}
+.issue-item-meta{color:var(--muted);font-size:12px;white-space:nowrap}
+.issue-more{color:var(--muted);font-size:12px}
+@media (max-width:820px){
+  .issue-grid{grid-template-columns:minmax(0,1fr)}
+  .issue-board-head{flex-wrap:wrap;gap:6px}
+}
+
 /* ── 快讯（源简报）───────────────────────────────────── */
 .source-briefs{margin-top:38px;padding:24px 26px;border:1px solid var(--line);background:#fff}
 .source-briefs-head{
