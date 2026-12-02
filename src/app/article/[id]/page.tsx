@@ -83,9 +83,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-/** 五维固定顺序，避免 JSON 键序导致分数条顺序漂移 */
-const DIM_ORDER = ['frontier', 'industry_model', 'regulatory', 'dispute', 'normative'] as const;
-
 export default async function ArticleDetailPage({ params }: PageProps) {
   const { id } = await params;
   const article = await getArticle(id);
@@ -188,33 +185,6 @@ export default async function ArticleDetailPage({ params }: PageProps) {
         {excerpt && <p className="article-lead">{excerpt}</p>}
         <AiBrief title={cleanDisplayTitle(article.title)} content={content || ''} />
         </header>
-
-        {/* Score dimensions */}
-        {article.score_dimensions && (
-          <div className="mb-6">
-          <p className="text-xs text-[var(--muted)] mb-2">
-            评分构成 · 各维度原始加权分（合计 {Math.round(article.score ?? 0)}，用于内部排序；对外档位分由该合计换算）
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {DIM_ORDER
-              .map((dim) => [dim, (article.score_dimensions as Record<string, number>)[dim]] as const)
-              .filter(([, val]) => typeof val === 'number')
-              .map(([dim, val]) => {
-              const labels: Record<string, string> = {
-                frontier: '前沿解读', industry_model: '行业模式',
-                regulatory: '监管动态', dispute: '争议解决', normative: '规范文件',
-                policy: '政策敏感度', market: '市场信号', risk: '风险预警', innovation: '创新实践',
-              };
-              return (
-                <div key={dim} className="surface p-3 text-center">
-                  <div className="text-xl font-bold text-[var(--brand)]">{val}</div>
-                  <div className="text-xs text-[var(--muted)] mt-1">{labels[dim] || dim}</div>
-                </div>
-              );
-            })}
-          </div>
-          </div>
-        )}
 
         {/* Content — 优先渲染HTML，降级为纯文本 */}
         {isFullContent && <div className="mt-9 mb-5 pb-2 border-b border-[var(--line)] text-xs text-[var(--muted)] tracking-widest">内容原文 · 已收录全文</div>}
