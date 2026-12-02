@@ -1095,3 +1095,135 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .tier-name{font-weight:600;color:var(--ink)}
 .tier-desc{color:var(--muted);line-height:1.6}
 @media (max-width:640px){.tier-legend li{grid-template-columns:52px 1fr;gap:6px 10px}.tier-desc{grid-column:2}}
+
+/* ── Agent 接入页 ─────────────────────────────────────── */
+.agent-status{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.agent-chip{
+  display:inline-flex;align-items:center;gap:6px;padding:3px 10px;
+  border:1px solid var(--line);background:#fff;color:var(--ink-2);
+  font-size:12.5px;letter-spacing:.02em;
+}
+.agent-chip-ok{border-color:var(--gold);background:var(--gold-soft);color:#8a6a37;font-weight:600}
+.agent-chip-ok::before{content:"";width:6px;height:6px;background:#2f8f5b}
+.agent-chip-quiet{background:var(--bg-2);color:var(--muted)}
+
+/* 四选一 */
+.agent-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid var(--line);margin-bottom:22px}
+.agent-pick{
+  display:flex;flex-direction:column;gap:5px;align-items:flex-start;
+  padding:16px 18px 15px;border:0;border-right:1px solid var(--line);border-top:3px solid transparent;
+  background:#fff;text-align:left;cursor:pointer;transition:.15s;
+}
+.agent-pick:last-child{border-right:0}
+.agent-pick:hover{background:var(--bg-2)}
+.agent-pick.is-active{border-top-color:var(--red);background:var(--bg-2)}
+.agent-pick-name{font-family:var(--serif);font-size:17px;font-weight:600;color:var(--navy)}
+.agent-pick-tagline{font-size:13px;color:var(--ink);line-height:1.5}
+.agent-pick-who{font-size:11.5px;color:var(--muted);line-height:1.5}
+
+/* 面板 */
+.agent-panel{border-top:2px solid var(--navy);padding-top:18px;margin-bottom:34px}
+.agent-panel-head h2{
+  margin:0 0 6px;font-family:var(--serif);font-size:21px;font-weight:600;color:var(--navy);
+  padding-left:14px;border-left:4px solid var(--red);
+}
+.agent-panel-head p{margin:0 0 6px;max-width:760px;color:var(--ink-2);font-size:14px;line-height:1.8}
+.agent-subtitle{
+  margin:26px 0 10px;font-family:var(--serif);font-size:16px;font-weight:600;color:var(--navy);
+  padding-bottom:7px;border-bottom:1px solid var(--line);
+}
+.agent-note{margin:10px 0 0;color:var(--ink-2);font-size:13.5px;line-height:1.8}
+.agent-note code,.agent-list code,.agent-step-note code{
+  padding:1px 5px;background:var(--bg-2);border:1px solid var(--line);font-size:12.5px;
+}
+.agent-list{margin:10px 0 0;padding-left:20px;color:var(--ink-2);font-size:13.5px;line-height:1.85}
+.agent-list li{margin-bottom:5px}
+
+/* 步骤 */
+.agent-steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:agent-step}
+.agent-steps>li{position:relative;padding:0 0 18px 40px;counter-increment:agent-step}
+.agent-steps>li::before{
+  content:counter(agent-step,decimal-leading-zero);
+  position:absolute;left:0;top:0;
+  font-family:var(--serif);font-size:15px;font-weight:700;color:var(--gold);
+  border:1px solid var(--line);background:var(--bg-2);
+  width:28px;height:28px;display:flex;align-items:center;justify-content:center;
+}
+.agent-step-title{font-family:var(--serif);font-size:15.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+.agent-step-note{margin:5px 0 0;color:var(--ink-2);font-size:13px;line-height:1.75}
+
+/* 地址行 / 代码块 */
+.agent-url,.agent-code{
+  display:flex;align-items:stretch;gap:0;
+  border:1px solid var(--line);border-left:3px solid var(--gold);
+  background:var(--bg-2);margin:10px 0;
+}
+.agent-url-main,.agent-code-main{flex:1;min-width:0;padding:9px 12px}
+.agent-url-name{display:block;font-size:12px;font-weight:600;color:var(--gold);letter-spacing:.04em;margin-bottom:3px}
+.agent-url-main code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--navy);word-break:break-all}
+.agent-url-note{display:block;margin-top:4px;font-size:12px;color:var(--muted);line-height:1.6}
+.agent-url-list .agent-url{margin:0;border-left:0;border-top:0}
+.agent-url-list{border:1px solid var(--line);border-left:3px solid var(--gold)}
+.agent-url-list .agent-url:first-child{border-top:0}
+.agent-code-caption{display:block;font-size:12px;font-weight:600;color:var(--gold);letter-spacing:.04em;margin-bottom:4px}
+.agent-code-main pre{
+  margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;
+  color:var(--ink);line-height:1.7;white-space:pre-wrap;word-break:break-word;
+}
+.agent-copy{
+  flex:0 0 auto;align-self:stretch;padding:0 14px;border:0;border-left:1px solid var(--line);
+  background:#fff;color:var(--navy);font-size:12.5px;cursor:pointer;transition:.15s;white-space:nowrap;
+}
+.agent-copy:hover{background:var(--navy-soft)}
+
+/* 表格 */
+.agent-table-wrap{overflow-x:auto;border:1px solid var(--line);margin:12px 0}
+.agent-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.agent-table th{
+  text-align:left;padding:9px 12px;background:var(--bg-2);color:var(--navy);
+  font-weight:600;font-size:12.5px;letter-spacing:.02em;border-bottom:1px solid var(--line);white-space:nowrap;
+}
+.agent-table td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top;line-height:1.65}
+.agent-table tr:last-child td{border-bottom:0}
+.agent-table code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--navy);
+  background:var(--bg-2);border:1px solid var(--line);padding:1px 5px;white-space:nowrap;
+}
+.agent-table-ask{color:var(--ink);font-size:13px}
+.agent-table-params{font-size:12.5px;color:var(--muted);white-space:nowrap}
+
+/* 接入资源 */
+.agent-resources{margin-top:34px;padding-top:18px;border-top:2px solid var(--navy)}
+.agent-resources-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-bottom:14px}
+.agent-resources-head h2{
+  margin:0;font-family:var(--serif);font-size:20px;font-weight:600;color:var(--navy);
+  padding-left:14px;border-left:4px solid var(--red);
+}
+.agent-resources-head span{color:var(--ink-2);font-size:13px}
+.agent-resource-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.agent-resource{
+  display:flex;flex-direction:column;gap:5px;padding:14px 16px;
+  border:1px solid var(--line);background:#fff;transition:.15s;
+}
+.agent-resource:hover{border-color:var(--navy);background:var(--navy-soft)}
+.agent-resource-name{font-family:var(--serif);font-size:15px;font-weight:600;color:var(--navy)}
+.agent-resource-desc{font-size:12.5px;color:var(--ink-2);line-height:1.6}
+
+/* 没接上 */
+.agent-help{margin-top:26px;padding:18px 20px;border:1px solid var(--gold);background:var(--gold-soft)}
+.agent-help h2{margin:0 0 6px;font-family:var(--serif);font-size:17px;font-weight:600;color:var(--ink)}
+.agent-help p{margin:0;font-size:13.5px;color:var(--ink-2);line-height:1.8}
+.agent-help a{color:var(--navy);text-decoration:underline;text-underline-offset:3px}
+
+@media (max-width:860px){
+  .agent-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .agent-pick:nth-child(2n){border-right:0}
+  .agent-pick{border-bottom:1px solid var(--line)}
+  .agent-pick:nth-child(n+3){border-bottom:0}
+}
+@media (max-width:640px){
+  .agent-picker{grid-template-columns:minmax(0,1fr)}
+  .agent-pick{border-right:0;border-bottom:1px solid var(--line)}
+  .agent-pick:last-child{border-bottom:0}
+  .agent-steps>li{padding-left:34px}
+}

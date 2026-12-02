@@ -45,4 +45,75 @@ jobs:
           echo "--- 报告正文抽样 ---"
           grep -oE "共收录[0-9]+篇[^<]{0,12}" "/tmp/page_report.html" | head -3 || true
 
+          echo "--- Agent 接入文档 ---"
+          for path in /agent /llms.txt /openapi-v1.json /api/v1/agent; do
+            code=$(curl -s -o "/tmp/doc$(echo "$path" | tr '/' '_')" -w "%{http_code}" --max-time 30 "$BASE$path")
+            echo "$path  状态=$code"
+            [ "$code" = "200" ] || FAIL=1
+          done
+          python3 - <<'PY' || FAIL=1
+          import json
+          d = json.load(open('/tmp/doc_openapi-v1.json'))
+          assert d.get('openapi', '').startswith('3.'), d.get('openapi')
+          paths = d.get('paths', {})
+          need = ['/items', '/hot-topics', '/dailies/latest', '/weeklies/latest', '/monthlies/latest', '/version']
+          missing = [p for p in need if p not in paths]
+          assert not missing, missing
+          print('openapi paths=', len(paths))
+          PY
+
+          echo "--- REST API v1 ---"
+          for path in \
+            "/api/v1/version" \
+            "/api/v1/items?window=7d&limit=3" \
+            "/api/v1/hot-topics?limit=3" \
+            "/api/v1/dailies/latest" \
+            "/api/v1/weeklies/latest" \
+            "/api/v1/monthlies/latest"; do
+            f="/tmp/api$(echo "$path" | tr '/?=&' '_____').json"
+            code=$(curl -s -o "$f" -w "%{http_code}" --max-time 40 "$BASE$path")
+            echo "$path  状态=$code"
+            [ "$code" = "200" ] || FAIL=1
+            python3 -c "import sys,json;json.load(open(sys.argv[1]))" "$f" || FAIL=1
+          done
+
+          echo "--- MCP 服务端 ---"
+          curl -s --max-time 30 -o /tmp/mcp.json -w "mcp_status=%{http_code}\n" \
+            -X POST "$BASE/api/mcp" \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' || FAIL=1
+          python3 - <<'PY' || FAIL=1
+          import json
+          d = json.load(open('/tmp/mcp.json'))
+          tools = d.get('result', {}).get('tools', [])
+          assert len(tools) >= 7, [t.get('name') for t in tools]
+          print('mcp tools=', len(tools))
+          PY
+
+          echo "--- RSS 全量订阅 ---"
+          for path in /feed.xml /feed/full.xml /feed/all.xml /feed/daily.xml /feed/weekly.xml /feed/monthly.xml; do
+            f="/tmp/feed$(echo "$path" | tr '/' '_')"
+            code=$(curl -s -o "$f" -w "%{http_code}" --max-time 60 "$BASE$path")
+            n=$( (grep -oE '<item>' "$f" || true) | wc -l | tr -d ' ')
+            echo "$path  状态=$code  条目=$n  字节=$(wc -c < "$f" | tr -d ' ')"
+            [ "$code" = "200" ] || FAIL=1
+            [ "$n" -ge 1 ] || FAIL=1
+            grep -q '<rss' "$f" || FAIL=1
+          done
+
+          echo "--- 条件请求应拿到 304 ---"
+          etag=$(curl -sI --max-time 30 "$BASE/feed.xml" | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')
+          echo "etag=$etag"
+          c304=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -H "If-None-Match: $etag" "$BASE/feed.xml")
+          echo "if-none-match 状态=$c304"
+          [ "$c304" = "304" ] || FAIL=1
+
+          echo "--- Skill 安装包 ---"
+          for path in /factoring-skill/SKILL.md /factoring-skill/README.md /factoring-skill/install.sh; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$BASE$path")
+            echo "$path  状态=$code"
+            [ "$code" = "200" ] || FAIL=1
+          done
+
           exit $FAIL

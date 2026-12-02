@@ -1,49 +1,20 @@
 import { NextRequest } from 'next/server';
-import {
-  adminClient,
-  buildRssFeed,
-  rssResponse,
-} from '@/lib/public-api-utils';
+import { buildArticlesFeed } from '@/lib/rss-feeds';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
-const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '保理 HOT';
+export const dynamic = 'force-dynamic';
 
 /**
- * GET /feed/all.xml
+ * GET /feed/all.xml — 全部动态
  *
- * Full RSS feed — all articles from the last 60 days, newest first.
+ * 最近 7 天全部终审动态，按原文发布时间倒序，最多 100 条。
  */
 export async function GET(request: NextRequest) {
-  const since = new Date();
-  since.setDate(since.getDate() - 60);
-
-  const { data: articles, error } = await adminClient
-    .from('articles')
-    .select('*')
-    .eq('pre_filtered', true)
-    .eq('status', 'selected')
-    .eq('is_selected', true)
-    .gte('pub_date', since.toISOString())
-    .order('pub_date', { ascending: false })
-    .limit(100);
-
-  if (error) {
-    return new Response('Feed generation failed', { status: 500 });
-  }
-
-  const xml = buildRssFeed({
-    title: `${SITE_NAME} - 全部资讯`,
-    link: `${SITE_URL}/all`,
-    description: '保理与供应链金融行业全部资讯 RSS',
-    items: (articles || []).map(a => ({
-      title: a.title,
-      link: a.link,
-      description: a.excerpt || a.content?.substring(0, 200) || '',
-      pubDate: a.pub_date,
-      guid: a.id,
-      category: a.category,
-    })),
+  return buildArticlesFeed(request, {
+    mode: 'all',
+    days: 7,
+    max: 100,
+    title: '全部动态',
+    description: '保理与供应链金融行业最近 7 天的全部动态',
+    path: '/feed/all.xml',
   });
-
-  return rssResponse(xml);
 }

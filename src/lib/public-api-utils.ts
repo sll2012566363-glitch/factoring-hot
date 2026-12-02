@@ -191,52 +191,121 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+/** CDATA 里只需要拆掉结束标记，其余字符原样保留。 */
+function cdata(str: string): string {
+  return `<![CDATA[${str.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
+}
+
+export interface RssItem {
+  title: string;
+  /** 条目链接：一律指向站内阅读页 */
+  link: string;
+  /** 纯文本摘要；与 descriptionHtml 二选一 */
+  description?: string;
+  /** 带 HTML 的摘要（走 CDATA），用于放"原文链接"这类块 */
+  descriptionHtml?: string;
+  /** 全文（content:encoded），仅全文版 feed 使用 */
+  contentHtml?: string;
+  pubDate: string;
+  guid: string;
+  category?: string;
+}
+
 export function buildRssFeed(opts: {
   title: string;
   link: string;
+  /** feed 自身地址，写进 atom:link rel=self */
+  selfLink?: string;
   description: string;
-  items: Array<{
-    title: string;
-    link: string;
-    description: string;
-    pubDate: string;
-    guid: string;
-    category?: string;
-  }>;
+  items: RssItem[];
 }): string {
-  const { title, link, description, items } = opts;
+  const { title, link, selfLink, description, items } = opts;
+
+  // lastBuildDate 不取"现在"：每次请求都变的话，ETag 永远对不上，
+  // 阅读器就再也拿不到 304，等于每 30 分钟白下一次全量。
+  const newest = items
+    .map(item => Date.parse(item.pubDate))
+    .filter(t => Number.isFinite(t))
+    .sort((a, b) => b - a)[0];
 
   const rssItems = items.map(item => `
     <item>
       <title>${escapeXml(item.title)}</title>
       <link>${escapeXml(item.link)}</link>
-      <description>${escapeXml(item.description)}</description>
+      <description>${cdata(item.descriptionHtml || item.description || '')}</description>
+      ${item.contentHtml ? `<content:encoded>${cdata(item.contentHtml)}</content:encoded>` : ''}
       <pubDate>${new Date(item.pubDate).toUTCString()}</pubDate>
       <guid isPermaLink="false">${escapeXml(item.guid)}</guid>
       ${item.category ? `<category>${escapeXml(item.category)}</category>` : ''}
     </item>`).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
   <channel>
     <title>${escapeXml(title)}</title>
     <link>${escapeXml(link)}</link>
     <description>${escapeXml(description)}</description>
     <language>zh-CN</language>
-    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
-    <atom:link href="${escapeXml(link)}" rel="self" type="application/rss+xml"/>
+    ${newest ? `<lastBuildDate>${new Date(newest).toUTCString()}</lastBuildDate>` : ''}
+    <atom:link href="${escapeXml(selfLink || link)}" rel="self" type="application/rss+xml"/>
     ${rssItems}
   </channel>
 </rss>`;
 }
 
-export function rssResponse(xml: string): NextResponse {
+/**
+ * RSS 响应：带 ETag，支持 304。
+ * 阅读器 30 分钟来问一次，内容没变就只回一个几百字节的 304。
+ */
+export function rssResponse(request: NextRequest, xml: string): NextResponse {
+  const etag = `W/"${generateETag(xml).slice(1)}`;
+  const notModified = checkETagMatch(request, etag);
+  if (notModified) return notModified;
+
   return new NextResponse(xml, {
     status: 200,
     headers: {
       'Content-Type': 'application/rss+xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=60, s-maxage=60',
+      'ETag': etag,
+      'Cache-Control': 'public, max-age=300, s-maxage=900',
       'Access-Control-Allow-Origin': '*',
     },
   });
+}
+
+/**
+ * 站点自己的地址（用于 feed 里的站内链接）。
+ * 优先跟随请求域名，Vercel 与 WorkBuddy 云托管各用各的，不会把阅读器引到另一边。
+ */
+export function siteOrigin(request: NextRequest): string {
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  if (!host) return process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
+  const proto =
+    request.headers.get('x-forwarded-proto') ||
+    (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+  return `${proto}://${host}`;
+}
+
+/** 站内阅读页地址。feed 条目一律指这里，原文链接放进摘要。 */
+export function articlePermalink(origin: string, id: string): string {
+  return `${origin}/article/${id}`;
+}
+
+/** 摘要块：正文摘要 + 原文链接（阅读器里可直接点出去）。 */
+export function itemDescriptionHtml(summary: string, originalUrl: string | null | undefined): string {
+  const text = (summary || '').trim();
+  const parts: string[] = [];
+  if (text) parts.push(`<p>${escapeHtml(text)}</p>`);
+  if (originalUrl) {
+    parts.push(`<p>原文：<a href="${escapeHtml(originalUrl)}">${escapeHtml(originalUrl)}</a></p>`);
+  }
+  return parts.join('');
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }

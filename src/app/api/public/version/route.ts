@@ -14,6 +14,17 @@ export async function GET(request: NextRequest) {
     name: '保理 HOT Public API',
     version: '1.0.0',
     description: '保理与供应链金融行业资讯聚合公开 API',
+    // /api/public/* 作为兼容入口继续可用，新接入一律走 /api/v1（字段一致，多了报告类接口）。
+    latest: {
+      version: '2.0.0',
+      path: '/api/v1',
+      versionEndpoint: '/api/v1/version',
+      agentDoc: '/api/v1/agent',
+      openapi: '/openapi-v1.json',
+      llmsTxt: '/llms.txt',
+      mcp: '/api/mcp',
+      note: '旧接口继续可用；新项目请直接用 /api/v1。',
+    },
     endpoints: {
       items: {
         path: '/api/public/items',

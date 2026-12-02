@@ -6,8 +6,10 @@ import {
   decodeCursor,
   checkRateLimit,
   jsonResponse,
+  siteOrigin,
 } from '@/lib/public-api-utils';
 import { assessContentQuality } from '@/lib/content-quality';
+import { cleanDisplayTitle } from '@/lib/display-title';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
 const MAX_TAKE = 100;
@@ -23,12 +25,14 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 /** Transform an internal article row to the public item shape (AI Hot compatible). */
-function toPublicItem(a: any, quality: ReturnType<typeof assessContentQuality>) {
+function toPublicItem(a: any, quality: ReturnType<typeof assessContentQuality>, origin: string) {
   return {
     id: a.id,
-    title: a.title,
+    title: cleanDisplayTitle(a.title),
+    // url 是原文地址；permalink 是站内阅读页——引用时优先给 permalink，
+    // 原文失效了站内还有留档。
     url: a.link,
-    permalink: a.link,
+    permalink: `${origin}/article/${a.id}`,
     source: a.source_name,
     sourceId: a.source_id,
     publishedAt: a.pub_date,
@@ -56,9 +60,11 @@ function toPublicItem(a: any, quality: ReturnType<typeof assessContentQuality>) 
  *
  * Query params:
  *   mode     — "all" | "selected" (default: "selected")
- *   category — filter by category id (policy/market/risk/innovation)
+ *   category — filter by category id (frontier/industry_model/regulatory/dispute/normative)
  *   since    — ISO date string, return items after this date
+ *   window   — sugar for since: "24h" | "7d" (v1 口径，和 since 二选一，since 优先)
  *   take     — page size 1-100 (default: 20)
+ *   limit    — take 的别名（v1 口径）
  *   cursor   — opaque cursor from previous response
  *   page     — 1-based page number; offset pagination that supports jumping
  *              to arbitrary pages (takes precedence over cursor)
@@ -72,8 +78,9 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const mode = sp.get('mode') || 'all';
   const category = sp.get('category');
-  const since = sp.get('since');
-  const takeRaw = parseInt(sp.get('take') || '20');
+  const windowParam = sp.get('window');
+  let since = sp.get('since');
+  const takeRaw = parseInt(sp.get('limit') || sp.get('take') || '20');
   const take = Math.min(Math.max(Number.isNaN(takeRaw) ? 20 : takeRaw, 1), MAX_TAKE);
   const cursorRaw = sp.get('cursor');
   const pageRaw = parseInt(sp.get('page') || '');
@@ -94,6 +101,18 @@ export async function GET(request: NextRequest) {
       { error: `Invalid category. Must be one of: ${Object.keys(CATEGORY_LABELS).join(', ')}` },
       { status: 400 }
     );
+  }
+
+  // window 是对 since 的语法糖：只支持 24h / 7d，其它值明确报错而不是悄悄放宽。
+  if (windowParam && !since) {
+    const hours = windowParam === '24h' ? 24 : windowParam === '7d' ? 24 * 7 : null;
+    if (hours === null) {
+      return NextResponse.json(
+        { error: 'window must be "24h" or "7d"' },
+        { status: 400 }
+      );
+    }
+    since = new Date(Date.now() - hours * 3600_000).toISOString();
   }
 
   // Decode cursor if present (skipped when offset `page` mode is used)
@@ -180,9 +199,10 @@ export async function GET(request: NextRequest) {
 
   // Offset mode: derive pagination fields from the exact count.
   if (page) {
+    const origin = siteOrigin(request);
     const publicItems = items.map(a => {
       const quality = assessContentQuality(a);
-      return toPublicItem(a, quality);
+      return toPublicItem(a, quality, origin);
     });
     return jsonResponse({
       items: publicItems,
@@ -211,7 +231,8 @@ export async function GET(request: NextRequest) {
   }
 
   // Transform to public item format (matching AI Hot's shape)
-  const publicItems = pageItems.map(a => toPublicItem(a, assessContentQuality(a)));
+  const origin = siteOrigin(request);
+  const publicItems = pageItems.map(a => toPublicItem(a, assessContentQuality(a), origin));
 
   const responseBody = {
     items: publicItems,

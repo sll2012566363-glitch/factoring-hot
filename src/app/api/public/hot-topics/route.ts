@@ -23,8 +23,10 @@ export async function GET(request: NextRequest) {
   if (rateBlocked) return rateBlocked;
 
   const sp = request.nextUrl.searchParams;
-  const take = Math.min(Math.max(parseInt(sp.get('take') || '10'), 1), MAX_TAKE);
-  const days = Math.min(Math.max(parseInt(sp.get('days') || '7'), 1), 30);
+  const takeRaw = parseInt(sp.get('limit') || sp.get('take') || '10');
+  const take = Math.min(Math.max(Number.isNaN(takeRaw) ? DEFAULT_TAKE : takeRaw, 1), MAX_TAKE);
+  const daysRaw = parseInt(sp.get('days') || '7');
+  const days = Math.min(Math.max(Number.isNaN(daysRaw) ? 7 : daysRaw, 1), 30);
 
   // Calculate lookback date
   const sinceDate = new Date();

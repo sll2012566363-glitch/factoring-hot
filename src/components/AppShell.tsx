@@ -16,7 +16,7 @@ function DefaultRail() {
         <span className="rail-kicker"><BellRing size={13} /> 每日更新</span>
         <h2>把行业变化，<br />留在同一个入口。</h2>
         <p>监管、市场、交易与风险信号，每小时持续整理。</p>
-        <Link href="/agent" className="rail-link">订阅 RSS / API <ArrowUpRight size={14} /></Link>
+        <Link href="/agent" className="rail-link">订阅 RSS / 接入 Agent <ArrowUpRight size={14} /></Link>
       </section>
       <section className="rail-card">
         <span className="rail-kicker"><Sparkles size={13} /> 阅读原则</span>
@@ -57,7 +57,7 @@ function SiteFoot() {
           <div className="foot-col">
             <p className="foot-title">接入与反馈</p>
             <ul className="foot-links">
-              <li><Link href="/agent">RSS / API 与 Agent 接入</Link></li>
+              <li><Link href="/agent">Agent 接入（Skill / MCP / RSS / API）</Link></li>
               <li><Link href="/feedback">反馈与纠错</Link></li>
               <li><Link href="/changelog">更新日志</Link></li>
             </ul>
