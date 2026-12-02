@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cleanDisplayTitle } from '../src/lib/display-title';
+import { cleanDisplayTitle, cleanInlineText } from '../src/lib/display-title';
 
 test('去掉行首项目符号，正文不动', () => {
   assert.equal(
@@ -28,4 +28,17 @@ test('空值与非标题字符安全返回', () => {
 
 test('折叠中间连续空白', () => {
   assert.equal(cleanDisplayTitle('保理   与供应链'), '保理 与供应链');
+});
+
+test('句子级清洗只删标点后的装饰点，句中分隔点保留', () => {
+  assert.equal(
+    cleanInlineText('本周前沿监管新闻2篇，· 租赁物评估的方法选择值得关注。'),
+    '本周前沿监管新闻2篇，租赁物评估的方法选择值得关注。',
+  );
+  assert.equal(cleanInlineText('· 银保监会发布新规'), '银保监会发布新规');
+  assert.equal(
+    cleanInlineText('监管动态 · 保理新规落地'),
+    '监管动态 · 保理新规落地',
+  );
+  assert.equal(cleanInlineText(null), '');
 });

@@ -75,14 +75,14 @@ export default function WeeklyReportPage() {
     <AppShell
       wide
       railAfter={
-        <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="mt-5 border border-[var(--line)] bg-white p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold tracking-[0.14em] text-sky-700">ARCHIVE</p>
-              <h2 className="mt-1 text-base font-semibold text-slate-900">往期周报</h2>
+              <p className="text-xs font-semibold tracking-[0.14em] text-[var(--navy)]">ARCHIVE</p>
+              <h2 className="mt-1 text-base font-semibold text-[var(--ink)]">往期周报</h2>
             </div>
             <select
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-700"
+              className="border border-[var(--line)] bg-[var(--bg-2)] px-2 py-1.5 text-xs text-[var(--ink)]"
               value={currentYear}
               onChange={(e) => {
                 setCurrentYear(Number(e.target.value));
@@ -94,11 +94,11 @@ export default function WeeklyReportPage() {
           </div>
 
           {loading ? (
-            <p className="py-5 text-center text-xs text-slate-400">加载中...</p>
+            <p className="py-5 text-center text-xs text-[var(--muted)]">加载中...</p>
           ) : reports.length === 0 ? (
-            <p className="py-5 text-center text-xs text-slate-400">该年度暂无周报</p>
+            <p className="py-5 text-center text-xs text-[var(--muted)]">该年度暂无周报</p>
           ) : (
-            <ul className="mt-4 max-h-72 divide-y divide-slate-100 overflow-y-auto">
+            <ul className="mt-4 max-h-72 divide-y divide-[var(--line)] overflow-y-auto">
               {reports.map((r) => {
                 const isActive = selected?.id === r.id;
                 const rangeStr = r.report_date_range ? `${r.report_date_range.start || ''} ~ ${r.report_date_range.end || ''}` : '';
@@ -106,10 +106,10 @@ export default function WeeklyReportPage() {
                   <li key={r.id}>
                     <button
                       onClick={() => loadDetail(r.year, r.week_number)}
-                      className={`w-full py-3 text-left transition ${isActive ? 'text-sky-700' : 'text-slate-700 hover:text-sky-700'}`}
+                      className={`w-full py-3 text-left transition ${isActive ? 'text-[var(--navy)] font-semibold' : 'text-[var(--ink-2)] hover:text-[var(--navy)]'}`}
                     >
-                      <span className="flex items-center justify-between gap-3 text-sm font-medium"><span>第 {r.week_number} 周</span><span className="text-xs font-normal text-slate-400">{r.total_articles} 篇</span></span>
-                      {rangeStr && <span className="mt-1 block text-xs text-slate-400">{rangeStr}</span>}
+                      <span className="flex items-center justify-between gap-3 text-sm font-medium"><span>第 {r.week_number} 周</span><span className="text-xs font-normal text-[var(--muted)]">{r.total_articles} 篇</span></span>
+                      {rangeStr && <span className="mt-1 block text-xs text-[var(--muted)]">{rangeStr}</span>}
                     </button>
                   </li>
                 );
@@ -127,7 +127,7 @@ export default function WeeklyReportPage() {
 
         <div className="min-w-0">
           {detailLoading ? (
-            <div className="text-center py-12 text-gray-500">加载中...</div>
+            <div className="text-center py-12 text-[var(--muted)]">加载中...</div>
           ) : (
             <PeriodReportView type="weekly" report={selected} />
           )}
