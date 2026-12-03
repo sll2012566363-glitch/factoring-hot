@@ -26,14 +26,13 @@ const buildSteps = (sourceCount: number) => [
 ];
 
 export default async function AboutPage() {
+  // 只需要「在采信源」这一个数；信源健康明细（哪些在连续失败）属于运营内部信息，
+  // 已收进管理后台的「信源健康」页，公开页不再展示。
   const { data: sources } = await supabase
     .from('sources')
-    .select('name,last_fetch_status,last_fetch_new_article_count,consecutive_failures,last_fetched_at')
+    .select('name')
     .eq('active', true);
   const sourceRows = sources || [];
-  const failedSources = sourceRows.filter(source => source.last_fetch_status === 'error');
-  const staleSources = sourceRows.filter(source => !source.last_fetched_at || Date.now() - new Date(source.last_fetched_at).getTime() > 2 * 60 * 60 * 1000);
-  const healthySources = sourceRows.length - failedSources.length;
   const STATS = buildStats(sourceRows.length);
   const STEPS = buildSteps(sourceRows.length);
 
@@ -86,19 +85,6 @@ export default async function AboutPage() {
               </li>
             ))}
           </ul>
-        </section>
-
-        <section className="surface p-5 mb-4">
-          <div className="flex items-start justify-between gap-4">
-            <div><h2 className="section-title mb-2">信源健康</h2><p className="text-sm text-[var(--muted)] leading-relaxed">抓取失败或超过 2 小时未更新的来源会在这里显示，文章数量为 0 不等于抓取失败。</p></div>
-            <span className={`content-proof ${failedSources.length ? 'review-tag' : ''}`}>{failedSources.length ? `${failedSources.length} 个需关注` : '运行正常'}</span>
-          </div>
-          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-            <div className="border border-[var(--line)] p-3"><strong className="block text-xl text-[var(--brand)]">{healthySources}</strong><span className="text-xs text-[var(--muted)]">正常来源</span></div>
-            <div className="border border-[var(--line)] p-3"><strong className="block text-xl text-[var(--red)]">{failedSources.length}</strong><span className="text-xs text-[var(--muted)]">抓取失败</span></div>
-            <div className="border border-[var(--line)] p-3"><strong className="block text-xl text-[var(--muted)]">{staleSources.length}</strong><span className="text-xs text-[var(--muted)]">超过 2 小时</span></div>
-          </div>
-          {failedSources.length > 0 && <ul className="mt-4 space-y-2 text-xs text-[var(--muted)]">{failedSources.slice(0, 5).map(source => <li key={source.name} className="flex justify-between gap-3 border-t border-[var(--line)] pt-2"><span>{source.name}</span><span className="text-[var(--red)]">连续失败 {source.consecutive_failures || 1} 次</span></li>)}</ul>}
         </section>
 
         <section className="surface p-5 mb-4">

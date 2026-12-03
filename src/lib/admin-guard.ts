@@ -63,6 +63,15 @@ export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuar
   try {
     const me = await cloudGet('/.cloud/auth/v1/user/me', token);
     if (!me.ok) {
+      // 区分「真的没登录」和「网关/平台故障」：
+      // 站点发布链接失效时，云网关会先返回一张 HTML 的「链接不完整」页（403），
+      // 那不是 token 过期。若照旧报「登录状态已失效」，管理员会被误导去反复重登，
+      // 而真正的原因是应用本身没在线——所以先看响应类型，HTML 一律按上游故障处理。
+      const contentType = (me.headers.get('content-type') || '').toLowerCase();
+      const isJson = contentType.includes('application/json');
+      if (!isJson) {
+        return deny(502, 'identity_unavailable', '身份服务暂时不可用（网关返回了非 JSON 响应），请稍后重试');
+      }
       // 401 说明 token 过期或无效；其余状态是上游故障，不该冒充成「无权限」。
       if (me.status === 401 || me.status === 403) {
         return deny(401, 'unauthenticated', '登录状态已失效，请重新登录');

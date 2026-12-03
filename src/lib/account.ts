@@ -1,5 +1,6 @@
 import { describeAdminError } from '@/lib/admin-errors';
 import { cloud } from '@/lib/cloud';
+import type { AiModelRow } from '@/lib/ai-models';
 import type {
   AdminActivity,
   AdminOverview,
@@ -368,5 +369,95 @@ export async function createApiKey(
     return { created: { id: payload.id, key: payload.key, label: payload.label } };
   } catch {
     return { error: '网络异常，未能完成签发' };
+  }
+}
+
+// ── AI 模型接入（存云库；api_key 只有 SECURITY DEFINER 函数能读写） ──
+
+const AI_MODEL_COLUMNS =
+  'id,label,provider,base_url,model,api_key_hint,is_active,is_default,note,created_at,updated_at';
+
+export async function fetchAiModels(): Promise<AiModelRow[]> {
+  const { data, error } = await cloud.database
+    .from('ai_models')
+    .select(AI_MODEL_COLUMNS)
+    .order('is_default', { ascending: false })
+    .order('id', { ascending: true });
+  if (error) {
+    console.error('ai_models read failed:', error);
+    return [];
+  }
+  return (data as unknown as AiModelRow[]) || [];
+}
+
+export async function createAiModel(input: {
+  label: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  note?: string;
+}): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_create_ai_model', {
+    p_label: input.label,
+    p_provider: input.provider,
+    p_base_url: input.baseUrl,
+    p_model: input.model,
+    p_api_key: input.apiKey,
+    p_note: input.note?.trim() || null,
+  });
+  return error ? describeAdminError(error.message) : null;
+}
+
+export async function setAiModel(id: number, isActive: boolean, isDefault: boolean): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_set_ai_model', {
+    p_id: id,
+    p_is_active: isActive,
+    p_is_default: isDefault,
+  });
+  return error ? describeAdminError(error.message) : null;
+}
+
+export async function deleteAiModel(id: number): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_delete_ai_model', { p_id: id });
+  return error ? describeAdminError(error.message) : null;
+}
+
+/**
+ * 测一次连通性。走服务端：浏览器直连服务商会撞 CORS，而且密钥不该出现在前端网络面板里。
+ * 传 apiKey 时测「还没入库的新模型」；只传 id 时由服务端从库里取出密钥再测。
+ */
+export type AiConnectTest =
+  | { ok: true; status: number; latencyMs: number; model: string; sample: string }
+  | { ok: false; error: string; status: number };
+
+export async function testAiModel(
+  input: { id?: number; provider?: string; baseUrl?: string; model?: string; apiKey?: string },
+  accessToken: string | null | undefined
+): Promise<AiConnectTest> {
+  try {
+    const response = await fetch('/api/admin/ai-models/test', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify(input),
+    });
+    const data = (await response.json().catch(() => null)) as
+      | { ok?: boolean; latencyMs?: number; model?: string; sample?: string; error?: string }
+      | null;
+    if (!response.ok) {
+      return { ok: false, status: response.status, error: data?.error || `测试失败（${response.status}）` };
+    }
+    return {
+      ok: true,
+      status: 200,
+      latencyMs: data?.latencyMs ?? 0,
+      model: data?.model ?? input.model ?? '',
+      sample: data?.sample ?? '',
+    };
+  } catch {
+    return { ok: false, status: 0, error: '网络异常，未能发起测试' };
   }
 }

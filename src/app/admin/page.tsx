@@ -7,16 +7,20 @@ import {
   AlertTriangle,
   BarChart3,
   Bot,
+  Check,
   Coins,
+  Database,
   Eye,
   Heart,
-  KeyRound,
   MessageSquare,
+  Plus,
   RefreshCw,
   ScrollText,
   ShieldCheck,
   Timer,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
@@ -29,10 +33,11 @@ import {
   fetchAdminUsersPage,
   fetchAiControlRows,
   claimAdminWhenOrphaned,
-  createApiKey,
-  fetchApiKeys,
-  revokeApiKey,
-  type ApiKeyRow,
+  createAiModel,
+  deleteAiModel,
+  fetchAiModels,
+  setAiModel,
+  testAiModel,
   setAiControl,
   setFeedbackStatus,
   setUserRole,
@@ -41,8 +46,14 @@ import {
   type FeedbackRow,
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
+import {
+  AI_PROVIDERS,
+  maskSecret,
+  providerLabel,
+  providerPreset,
+  type AiModelRow,
+} from '@/lib/ai-models';
 import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
-import { KEY_SCOPES, describeKeyStatus, describeScopes, maskApiKey, SCOPE_LABELS, type ApiKeyScope } from '@/lib/api-keys';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZES,
@@ -64,8 +75,18 @@ import {
 import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser, AuditLogRow } from '@/lib/cloud';
 import type { AiUsagePayload } from '@/lib/ai-usage';
 
-type Tab = 'overview' | 'users' | 'content' | 'ai' | 'feedback' | 'audit' | 'keys';
+type Tab = 'overview' | 'sources' | 'users' | 'content' | 'ai' | 'models' | 'feedback' | 'audit';
 type FeedbackFilter = 'all' | 'open' | 'handled' | 'ignored';
+
+/** 信源健康聚合（来自 /api/admin/sources-health）。 */
+type SourcesHealth = {
+  total: number;
+  healthy: number;
+  failed: number;
+  stale: number;
+  generatedAt: string;
+  failedSources: { name: string; consecutiveFailures: number; lastFetchedAt: string | null; lastStatus: string | null }[];
+};
 
 const PURPOSE_LABELS: Record<string, string> = {
   pre_filter: '预筛（判断是否值得打分）',
@@ -146,12 +167,23 @@ export default function AdminPage() {
   const [userQuery, setUserQuery] = useState('');
   const [userSearchDraft, setUserSearchDraft] = useState('');
   const [usersLoading, setUsersLoading] = useState(false);
-  const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
-  const [keysLoading, setKeysLoading] = useState(false);
-  const [keysMessage, setKeysMessage] = useState('');
-  const [keyForm, setKeyForm] = useState({ label: '', scopes: ['read'] as string[], rateLimit: '', note: '' });
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [freshKey, setFreshKey] = useState<string | null>(null);
+  const [aiModels, setAiModels] = useState<AiModelRow[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsMessage, setModelsMessage] = useState('');
+  const [modelBusy, setModelBusy] = useState('');
+  const [addModelOpen, setAddModelOpen] = useState(false);
+  const [modelForm, setModelForm] = useState({
+    provider: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    apiKey: '',
+    label: '',
+    note: '',
+  });
+  const [modelTest, setModelTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sourcesHealth, setSourcesHealth] = useState<SourcesHealth | null>(null);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [sourcesError, setSourcesError] = useState('');
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -207,7 +239,14 @@ export default function AdminPage() {
   }, [loadUsers, userPage, userQuery]);
 
   const loadAiUsage = useCallback(async () => {
-    if (!isAdmin || !accessToken) return;
+    if (!isAdmin) return;
+    // 登录态刚恢复时 accessToken 可能还没就位：这时别静默 return，
+    // 否则面板会一直白着、看起来像坏了。给一句可操作的话。
+    if (!accessToken) {
+      setAiUsage(null);
+      setAiError('当前登录态还没拿到访问凭证，请刷新页面或重新登录后再试');
+      return;
+    }
     setAiLoading(true);
     setAiError('');
     const [result, controls] = await Promise.all([
@@ -308,62 +347,133 @@ export default function AdminPage() {
     await loadUsers(userPage, userQuery);
   }
 
-  const loadApiKeys = useCallback(async () => {
+  const loadAiModels = useCallback(async () => {
     if (!isAdmin) return;
-    setKeysLoading(true);
-    setApiKeys(await fetchApiKeys());
-    setKeysLoading(false);
+    setModelsLoading(true);
+    setAiModels(await fetchAiModels());
+    setModelsLoading(false);
   }, [isAdmin]);
 
   useEffect(() => {
-    if (tab === 'keys') void loadApiKeys();
-  }, [tab, loadApiKeys]);
+    if (tab === 'models') void loadAiModels();
+  }, [tab, loadAiModels]);
 
-  async function issueKey() {
-    setKeysMessage('');
-    setFreshKey(null);
-    if (!keyForm.label.trim()) {
-      setKeysMessage('先填一个用途，方便以后知道这把 key 是给谁用的');
-      return;
+  const loadSourcesHealth = useCallback(async () => {
+    if (!isAdmin || !accessToken) return;
+    setSourcesLoading(true);
+    setSourcesError('');
+    try {
+      const response = await fetch('/api/admin/sources-health', {
+        headers: { authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      });
+      const body = (await response.json().catch(() => null)) as SourcesHealth & { error?: string };
+      if (!response.ok) {
+        setSourcesHealth(null);
+        setSourcesError(body?.error || `读取信源健康失败（HTTP ${response.status}）`);
+        return;
+      }
+      setSourcesHealth(body);
+    } catch {
+      setSourcesHealth(null);
+      setSourcesError('网络异常，未能读取信源健康');
+    } finally {
+      setSourcesLoading(false);
     }
-    if (keyForm.scopes.length === 0) {
-      setKeysMessage('至少要选一个权限范围');
-      return;
-    }
-    setKeyBusy(true);
-    const result = await createApiKey(
-      {
-        label: keyForm.label.trim(),
-        scopes: keyForm.scopes,
-        rateLimit: keyForm.rateLimit.trim() === '' ? null : Number(keyForm.rateLimit),
-        note: keyForm.note.trim(),
-      },
-      accessToken
-    );
-    setKeyBusy(false);
-    if (result.error) {
-      setKeysMessage(result.error);
-      return;
-    }
-    // 明文只在这里出现一次，刷新后就只剩哈希了
-    setFreshKey(result.created?.key || null);
-    setKeysMessage(`已签发「${result.created?.label}」。这串密钥只显示这一次，请现在复制走。`);
-    setKeyForm({ label: '', scopes: ['read'], rateLimit: '', note: '' });
-    await loadApiKeys();
+  }, [isAdmin, accessToken]);
+
+  useEffect(() => {
+    if (tab === 'sources') void loadSourcesHealth();
+  }, [tab, loadSourcesHealth]);
+
+  function resetModelForm() {
+    setModelForm({ provider: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: '', label: '', note: '' });
+    setModelTest(null);
   }
 
-  async function revokeKey(row: ApiKeyRow) {
-    if (!window.confirm(`吊销「${row.label}」后，正在用它的调用方会立刻开始收到 401。确定吊销？`)) return;
-    setKeysMessage('');
-    setKeyBusy(true);
-    const error = await revokeApiKey(row.id);
-    setKeyBusy(false);
-    if (error) {
-      setKeysMessage(error);
+  function openAddModel() {
+    resetModelForm();
+    setModelsMessage('');
+    setAddModelOpen(true);
+  }
+
+  async function runModelTest(payload: { provider: string; baseUrl: string; model: string; apiKey: string }) {
+    setModelTest(null);
+    if (!payload.apiKey.trim()) {
+      setModelTest({ ok: false, text: '先填 API Key 再测试' });
       return;
     }
-    setKeysMessage(`已吊销「${row.label}」`);
-    await loadApiKeys();
+    setModelBusy('test');
+    const result = await testAiModel(
+      { provider: payload.provider, baseUrl: payload.baseUrl, model: payload.model, apiKey: payload.apiKey },
+      accessToken
+    );
+    setModelBusy('');
+    setModelTest(
+      result.ok
+        ? { ok: true, text: `连接成功 · ${result.model} · ${result.latencyMs} ms${result.sample ? ` · 回显「${result.sample}」` : ''}` }
+        : { ok: false, text: result.error }
+    );
+  }
+
+  async function addModel() {
+    setModelsMessage('');
+    if (!modelForm.label.trim()) { setModelsMessage('给这个模型起个名字，方便在列表里认出来'); return; }
+    if (!modelForm.model.trim()) { setModelsMessage('请填写模型名称'); return; }
+    if (!modelForm.apiKey.trim()) { setModelsMessage('请填写 API Key'); return; }
+    if (!modelForm.baseUrl.trim()) { setModelsMessage('请填写接口地址（base_url）'); return; }
+    setModelBusy('create');
+    const error = await createAiModel({
+      label: modelForm.label.trim(),
+      provider: modelForm.provider,
+      baseUrl: modelForm.baseUrl.trim(),
+      model: modelForm.model.trim(),
+      apiKey: modelForm.apiKey.trim(),
+      note: modelForm.note.trim(),
+    });
+    setModelBusy('');
+    if (error) { setModelsMessage(error); return; }
+    setModelsMessage(`已添加「${modelForm.label.trim()}」，管线下一轮会读取最新配置`);
+    setAddModelOpen(false);
+    resetModelForm();
+    await loadAiModels();
+  }
+
+  async function toggleModelFlag(row: AiModelRow, patch: { is_active?: boolean; is_default?: boolean }) {
+    setModelsMessage('');
+    setModelBusy(`toggle:${row.id}`);
+    const error = await setAiModel(
+      row.id,
+      patch.is_active ?? row.is_active,
+      patch.is_default ?? row.is_default
+    );
+    setModelBusy('');
+    if (error) { setModelsMessage(error); return; }
+    await loadAiModels();
+  }
+
+  async function removeModelRow(row: AiModelRow) {
+    if (!window.confirm(`删除「${row.label}」？删除后如果它是默认模型，管线会回落到环境变量里的配置。`)) return;
+    setModelsMessage('');
+    setModelBusy(`delete:${row.id}`);
+    const error = await deleteAiModel(row.id);
+    setModelBusy('');
+    if (error) { setModelsMessage(error); return; }
+    setModelsMessage(`已删除「${row.label}」`);
+    await loadAiModels();
+  }
+
+  async function testSavedModel(row: AiModelRow) {
+    setModelsMessage('');
+    setModelTest(null);
+    setModelBusy(`test:${row.id}`);
+    const result = await testAiModel({ id: row.id }, accessToken);
+    setModelBusy('');
+    setModelTest(
+      result.ok
+        ? { ok: true, text: `「${row.label}」连接正常 · ${result.latencyMs} ms` }
+        : { ok: false, text: `「${row.label}」${result.error}` }
+    );
   }
 
   async function tryRecovery() {
@@ -449,6 +559,9 @@ export default function AdminPage() {
               <button type="button" className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>
                 <BarChart3 size={14} /> 概览
               </button>
+              <button type="button" className={tab === 'sources' ? 'active' : ''} onClick={() => setTab('sources')}>
+                <Database size={14} /> 信源健康
+              </button>
               <button type="button" className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>
                 <Users size={14} /> 用户
               </button>
@@ -458,15 +571,15 @@ export default function AdminPage() {
               <button type="button" className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
                 <Bot size={14} /> AI 运营
               </button>
+              <button type="button" className={tab === 'models' ? 'active' : ''} onClick={() => setTab('models')}>
+                <Bot size={14} /> AI 接入
+              </button>
               <button type="button" className={tab === 'feedback' ? 'active' : ''} onClick={() => setTab('feedback')}>
                 <MessageSquare size={14} /> 反馈
                 {openFeedback > 0 && <em className="admin-tab-dot">{openFeedback}</em>}
               </button>
               <button type="button" className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>
                 <ScrollText size={14} /> 审计
-              </button>
-              <button type="button" className={tab === 'keys' ? 'active' : ''} onClick={() => setTab('keys')}>
-                <KeyRound size={14} /> 密钥
               </button>
             </div>
             <button
@@ -477,7 +590,8 @@ export default function AdminPage() {
                 void loadUsers(userPage, userQuery);
                 if (tab === 'ai') void loadAiUsage();
                 if (tab === 'feedback') void loadFeedbacks();
-                if (tab === 'keys') void loadApiKeys();
+                if (tab === 'models') void loadAiModels();
+                if (tab === 'sources') void loadSourcesHealth();
               }}
               disabled={loading || aiLoading || feedbackLoading || usersLoading}
             >
@@ -552,6 +666,82 @@ export default function AdminPage() {
                 </section>
               </div>
             </>
+          )}
+
+          {tab === 'sources' && (
+            <section className="admin-block">
+              <div className="admin-block-head">
+                <div>
+                  <span className="rail-kicker">Source health</span>
+                  <h2>信源健康</h2>
+                </div>
+                <span className={`content-proof ${sourcesHealth && sourcesHealth.failed ? 'review-tag' : ''}`}>
+                  {sourcesLoading ? '读取中…' : sourcesHealth && sourcesHealth.failed ? `${sourcesHealth.failed} 个需关注` : '运行正常'}
+                </span>
+              </div>
+
+              <p className="feedback-intro">
+                抓取失败或超过 2 小时未更新的来源会在这里显示。文章数量为 0 不等于抓取失败——
+                有的信源本来就更得慢，只有 last_fetch_status = error 才算失败。
+                这块以前挂在公开的 About 页，现在只有管理员能看到。
+              </p>
+
+              {sourcesError && <p className="auth-error">{sourcesError}</p>}
+
+              {!sourcesError && sourcesHealth && (
+                <>
+                  <div className="admin-metrics">
+                    <article>
+                      <span><Database size={14} /> 在采信源</span>
+                      <strong>{formatNumber(sourcesHealth.total)}</strong>
+                      <small>启用中的来源总数</small>
+                    </article>
+                    <article>
+                      <span><Check size={14} /> 正常来源</span>
+                      <strong>{formatNumber(sourcesHealth.healthy)}</strong>
+                      <small>最近一次抓取成功</small>
+                    </article>
+                    <article>
+                      <span><AlertTriangle size={14} /> 抓取失败</span>
+                      <strong>{formatNumber(sourcesHealth.failed)}</strong>
+                      <small>连续失败会排在最前</small>
+                    </article>
+                    <article>
+                      <span><Timer size={14} /> 超过 2 小时</span>
+                      <strong>{formatNumber(sourcesHealth.stale)}</strong>
+                      <small>长时间没跑过</small>
+                    </article>
+                  </div>
+
+                  {sourcesHealth.failedSources.length === 0 ? (
+                    <p className="account-empty-text" style={{ marginTop: 16 }}>
+                      当前没有抓取失败的来源，抓取链路运行正常。
+                    </p>
+                  ) : (
+                    <div className="admin-table-wrap" style={{ marginTop: 16 }}>
+                      <table className="admin-table">
+                        <thead>
+                          <tr><th>信源</th><th>连续失败</th><th>最近抓取</th></tr>
+                        </thead>
+                        <tbody>
+                          {sourcesHealth.failedSources.map((row) => (
+                            <tr key={row.name}>
+                              <td><strong>{row.name}</strong></td>
+                              <td className="ai-error-cell">{row.consecutiveFailures} 次</td>
+                              <td>{row.lastFetchedAt ? formatTime(row.lastFetchedAt) : '从未成功'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {!sourcesError && !sourcesHealth && sourcesLoading && (
+                <p className="auth-loading">正在汇总信源抓取状态…</p>
+              )}
+            </section>
           )}
 
           {tab === 'users' && (
@@ -786,7 +976,22 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {aiError && <p className="auth-error">{aiError}</p>}
+              {aiError && (
+                <div className="ai-note" style={{ borderColor: 'var(--red)' }}>
+                  <strong>无法读取 AI 运营数据</strong>
+                  <span> {aiError}</span>
+                  <div style={{ marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="admin-mini"
+                      disabled={aiLoading}
+                      onClick={() => void loadAiUsage()}
+                    >
+                      <RefreshCw size={13} /> {aiLoading ? '重试中…' : '重新加载'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {!aiError && aiUsage && !aiUsage.ready && (
                 <div className="ai-note">
@@ -1142,160 +1347,244 @@ export default function AdminPage() {
             </section>
           )}
 
-          {tab === 'keys' && (
+          {tab === 'models' && (
             <section className="admin-block">
               <div className="admin-block-head">
-                <div><span className="rail-kicker">API keys</span><h2>调用密钥</h2></div>
-                <span className="admin-block-note">
-                  {keysLoading ? '读取中…' : `${apiKeys.filter((row) => row.status === 'active').length} 把有效`}
-                </span>
+                <div><span className="rail-kicker">AI providers</span><h2>AI 接入</h2></div>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <span className="admin-block-note">
+                    {modelsLoading ? '读取中…' : `${aiModels.filter((row) => row.is_active).length} 个启用`}
+                  </span>
+                  <button type="button" className="admin-mini" onClick={openAddModel} disabled={modelBusy === 'create'}>
+                    <Plus size={13} /> 添加模型
+                  </button>
+                </div>
               </div>
 
               <p className="feedback-intro">
-                读接口本来就是匿名开放的。带一把有效 key 的请求会按 key 单独计数，额度升到这把 key
-                自己的上限——这是给有正式调用方的情况准备的。写接口则必须带 key 且要有写入权限。
-                明文只在签发那一刻出现一次，库里只存 sha256，事后取不回来，只能吊销重签。
+                这里接的是「OpenAI 兼容协议」的云端模型：填供应商、API Key 和模型名，测试连通后保存。
+                密钥只加密存放在云库、只有管理员能读，页面上永远只显示后 4 位；
+                评分与预筛会优先用「默认」这个模型，没有默认时回落到环境变量里的配置。
               </p>
 
-              <div className="key-create">
-                <div className="key-create-row">
-                  <label>
-                    <span>用途</span>
-                    <input
-                      type="text"
-                      value={keyForm.label}
-                      placeholder="例如：抓取管线 / 某客户端"
-                      onChange={(event) => setKeyForm({ ...keyForm, label: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    <span>额度（次/分钟，留空用默认）</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={600}
-                      value={keyForm.rateLimit}
-                      placeholder="600"
-                      onChange={(event) => setKeyForm({ ...keyForm, rateLimit: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    <span>权限</span>
-                    <span className="key-scope-list">
-                      {KEY_SCOPES.map((scope) => (
-                        <span key={scope} className="key-scope-item">
-                          <input
-                            type="checkbox"
-                            checked={keyForm.scopes.includes(scope)}
-                            onChange={(event) => {
-                              const next = event.target.checked
-                                ? [...keyForm.scopes, scope as ApiKeyScope]
-                                : keyForm.scopes.filter((item) => item !== scope);
-                              setKeyForm({ ...keyForm, scopes: next });
-                            }}
-                          />
-                          {SCOPE_LABELS[scope]}
-                        </span>
-                      ))}
-                    </span>
-                  </label>
-                </div>
-                <div className="key-create-row">
-                  <label className="key-note-field">
-                    <span>备注（可选）</span>
-                    <input
-                      type="text"
-                      value={keyForm.note}
-                      placeholder="到期时间、负责人等"
-                      onChange={(event) => setKeyForm({ ...keyForm, note: event.target.value })}
-                    />
-                  </label>
-                  <button type="button" className="admin-mini" onClick={() => void issueKey()} disabled={keyBusy}>
-                    {keyBusy ? '处理中…' : '签发新密钥'}
-                  </button>
-                </div>
-              </div>
-
-              {keysMessage && <p className="auth-info">{keysMessage}</p>}
-
-              {freshKey && (
-                <div className="key-fresh">
-                  <h3>这串密钥只显示这一次</h3>
-                  <code>{freshKey}</code>
-                  <button
-                    type="button"
-                    className="admin-mini"
-                    onClick={() => { void navigator.clipboard?.writeText(freshKey); }}
-                  >
-                    复制
-                  </button>
-                  <p>关掉或刷新这个页面后就只剩哈希了。丢了只能吊销重签，找不回来。</p>
-                </div>
+              {modelsMessage && <p className="auth-info">{modelsMessage}</p>}
+              {modelTest && (
+                <p className={modelTest.ok ? 'auth-info' : 'auth-error'}>{modelTest.text}</p>
               )}
 
-              {apiKeys.length === 0 ? (
+              {aiModels.length === 0 ? (
                 <p className="account-empty-text">
-                  还没有签发过密钥。抓取管线目前用的是环境变量里的主密钥。
+                  还没有接入模型。点右上角「添加模型」，填入 DeepSeek / OpenAI 等兼容接口的 API Key 即可。
                 </p>
               ) : (
                 <div className="admin-table-wrap">
                   <table className="admin-table">
                     <thead>
                       <tr>
-                        <th>用途</th><th>密钥</th><th>权限</th><th>额度</th>
-                        <th>状态</th><th>调用</th><th>最近使用</th><th>操作</th>
+                        <th>别名</th><th>供应商</th><th>模型</th><th>密钥</th>
+                        <th>状态</th><th>操作</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {apiKeys.map((row) => {
-                        const meta = describeKeyStatus(row.status);
-                        return (
-                          <tr key={row.id}>
-                            <td>
-                              <strong>{row.label}</strong>
-                              {row.note && <small>{row.note}</small>}
-                            </td>
-                            <td><code className="key-mask">{maskApiKey(row.key_prefix)}</code></td>
-                            <td>{describeScopes(row.scopes)}</td>
-                            <td>{row.rate_limit ? `${row.rate_limit}/分` : '默认'}</td>
-                            <td><span className={`audit-tone is-${meta.tone}`}>{meta.label}</span></td>
-                            <td>{formatNumber(row.call_count)}</td>
-                            <td>{formatTime(row.last_used_at)}</td>
-                            <td>
-                              {row.status === 'active' ? (
+                      {aiModels.map((row) => (
+                        <tr key={row.id}>
+                          <td>
+                            <strong>{row.label}</strong>
+                            {row.is_default && <small>默认模型</small>}
+                            {row.note && <small>{row.note}</small>}
+                          </td>
+                          <td>{providerLabel(row.provider)}<small>{row.base_url}</small></td>
+                          <td><code className="key-mask">{row.model}</code></td>
+                          <td><code className="key-mask">{maskSecret(row.api_key_hint)}</code></td>
+                          <td>
+                            <span className={`audit-tone is-${row.is_active ? 'ok' : 'muted'}`}>
+                              {row.is_active ? '启用' : '停用'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="model-actions">
+                              <button
+                                type="button"
+                                className="admin-mini"
+                                disabled={modelBusy === `test:${row.id}`}
+                                onClick={() => void testSavedModel(row)}
+                              >
+                                {modelBusy === `test:${row.id}` ? '测试中…' : '测试'}
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-mini"
+                                disabled={modelBusy === `toggle:${row.id}`}
+                                onClick={() => void toggleModelFlag(row, { is_active: !row.is_active })}
+                              >
+                                {row.is_active ? '停用' : '启用'}
+                              </button>
+                              {!row.is_default && (
                                 <button
                                   type="button"
-                                  className="admin-mini is-danger"
-                                  disabled={keyBusy}
-                                  onClick={() => void revokeKey(row)}
+                                  className="admin-mini"
+                                  disabled={modelBusy === `toggle:${row.id}`}
+                                  onClick={() => void toggleModelFlag(row, { is_default: true, is_active: true })}
                                 >
-                                  吊销
+                                  设为默认
                                 </button>
-                              ) : (
-                                <span className="admin-block-note">{formatTime(row.revoked_at)}</span>
                               )}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                              <button
+                                type="button"
+                                className="admin-mini is-danger"
+                                disabled={modelBusy === `delete:${row.id}`}
+                                onClick={() => void removeModelRow(row)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
               )}
 
               <div className="admin-permission-note">
-                <h3>这把钥匙能开哪些门</h3>
-                <p>读接口：带 key 就按 key 计数并提额；不带还是匿名那一档，内容完全一样，只是额度低。</p>
-                <p>
-                  写接口（抓取、生成报告、微信导入）：必须带 key 且要有写入权限。
-                  环境变量里的 API_KEY 仍可当主密钥用；签发好正式 key 后可以从 Vercel 删掉它。
-                </p>
-                <p>
-                  吊销立即生效——每次请求都真查一次密钥库，不做缓存。
-                  代价是密钥库短暂不可用时写接口返回 503 而不是放行：宁可停摆，也不能让未授权写入溜进去。
-                </p>
+                <h3>接入说明</h3>
+                <p>供应商只支持 OpenAI 兼容协议：所有请求都走 <code>POST {'{base_url}'}/chat/completions</code>，用 <code>Authorization: Bearer &lt;API Key&gt;</code> 鉴权。</p>
+                <p>测试会真发一个 8 token 的小请求，会扣一点点额度，但能一次把「密钥错 / 地址错 / 模型名错」三类问题分开。</p>
+                <p>密钥入库后不可再查看明文，只显示后 4 位；要换密钥就删掉这个模型重新添加。</p>
               </div>
             </section>
+          )}
+
+          {addModelOpen && (
+            <div className="auth-modal" role="dialog" aria-modal="true" aria-label="添加模型">
+              <button type="button" className="auth-backdrop" aria-label="关闭" onClick={() => setAddModelOpen(false)} />
+              <div className="auth-card" style={{ width: 'min(520px, 100%)' }}>
+                <div className="auth-head">
+                  <div>
+                    <p className="auth-kicker">Add model</p>
+                    <h2>添加模型</h2>
+                  </div>
+                  <button type="button" className="auth-close" onClick={() => setAddModelOpen(false)} aria-label="关闭">
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <p className="auth-sub">供应商（仅支持 OpenAI 兼容协议 API）</p>
+
+                <label className="auth-field">
+                  <span>供应商</span>
+                  <select
+                    value={modelForm.provider}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      const preset = providerPreset(next);
+                      setModelForm({
+                        ...modelForm,
+                        provider: next,
+                        baseUrl: preset?.baseUrl || '',
+                        model: preset?.models[0] || '',
+                      });
+                      setModelTest(null);
+                    }}
+                  >
+                    {AI_PROVIDERS.map((item) => (
+                      <option key={item.id} value={item.id}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="auth-field">
+                  <span>接口地址（base_url）</span>
+                  <input
+                    type="text"
+                    value={modelForm.baseUrl}
+                    placeholder="https://api.deepseek.com/v1"
+                    onChange={(event) => { setModelForm({ ...modelForm, baseUrl: event.target.value }); setModelTest(null); }}
+                  />
+                </label>
+
+                <div className="auth-code-row">
+                  <label className="auth-field">
+                    <span>API Key</span>
+                    <input
+                      type="password"
+                      value={modelForm.apiKey}
+                      placeholder="输入你的 API Key"
+                      autoComplete="off"
+                      onChange={(event) => { setModelForm({ ...modelForm, apiKey: event.target.value }); setModelTest(null); }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="auth-code-btn"
+                    disabled={modelBusy === 'test'}
+                    onClick={() => void runModelTest(modelForm)}
+                  >
+                    {modelBusy === 'test' ? '测试中…' : '测试连接'}
+                  </button>
+                </div>
+
+                <label className="auth-field">
+                  <span>模型名称</span>
+                  <input
+                    type="text"
+                    list="ai-model-options"
+                    value={modelForm.model}
+                    placeholder="deepseek-chat"
+                    onChange={(event) => { setModelForm({ ...modelForm, model: event.target.value }); setModelTest(null); }}
+                  />
+                  <datalist id="ai-model-options">
+                    {(providerPreset(modelForm.provider)?.models || []).map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </label>
+
+                <label className="auth-field">
+                  <span>别名（列表里显示的名字）</span>
+                  <input
+                    type="text"
+                    value={modelForm.label}
+                    placeholder="例如：DeepSeek 主力"
+                    onChange={(event) => setModelForm({ ...modelForm, label: event.target.value })}
+                  />
+                </label>
+
+                <label className="auth-field">
+                  <span>备注（可选）</span>
+                  <input
+                    type="text"
+                    value={modelForm.note}
+                    placeholder="用途、负责人等"
+                    onChange={(event) => setModelForm({ ...modelForm, note: event.target.value })}
+                  />
+                </label>
+
+                {modelTest && (
+                  <p className={modelTest.ok ? 'auth-info' : 'auth-error'}>{modelTest.text}</p>
+                )}
+                {modelsMessage && <p className="auth-error">{modelsMessage}</p>}
+
+                <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="auth-submit"
+                    disabled={modelBusy === 'create'}
+                    onClick={() => void addModel()}
+                  >
+                    {modelBusy === 'create' ? '保存中…' : '添加并保存'}
+                  </button>
+                  <button
+                    type="button"
+                    className="auth-workbuddy"
+                    style={{ width: 110 }}
+                    onClick={() => setAddModelOpen(false)}
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {tab === 'audit' && (

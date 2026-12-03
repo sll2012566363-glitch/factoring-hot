@@ -151,6 +151,35 @@ type Database = {
         Update: { enabled?: boolean; note?: string | null };
         Relationships: [];
       };
+      // AI 模型接入配置：RLS 仅管理员可读；api_key 列没有授权给 authenticated，
+      // 只有 SECURITY DEFINER 的 admin_* 函数能读写它，客户端的 select 永远拿不到明文。
+      ai_models: {
+        Row: {
+          id: number;
+          label: string;
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_hint: string | null;
+          is_active: boolean;
+          is_default: boolean;
+          note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          label: string;
+          provider?: string;
+          base_url: string;
+          model: string;
+          api_key_hint?: string | null;
+          is_active?: boolean;
+          is_default?: boolean;
+          note?: string | null;
+        };
+        Update: Partial<{ label: string; provider: string; base_url: string; model: string; model_hint: string; is_active: boolean; is_default: boolean; note: string | null }>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     // 云函数由 supabase-js 的 rpc 透传，具体返回结构在 src/lib/account.ts 里收口。

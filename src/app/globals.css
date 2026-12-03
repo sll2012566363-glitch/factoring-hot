@@ -1350,3 +1350,13 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   font-size:12.5px;word-break:break-all;margin-right:8px}
 .key-fresh p{margin:8px 0 0;font-size:12px;line-height:1.7;color:var(--ink-2)}
 .key-mask{font-size:11.5px;color:var(--muted);white-space:nowrap}
+
+/* ── 后台 · AI 接入 ─────────────────────────────────── */
+.auth-field select{width:100%;padding:10px 12px;border:1px solid var(--line);background:var(--bg-2);
+  font-size:14px;color:var(--ink);outline:none;border-radius:0;-webkit-appearance:none;appearance:none}
+.auth-field select:focus{border-color:var(--navy);background:#fff}
+.auth-field input[list]{width:100%;padding:10px 12px;border:1px solid var(--line);background:var(--bg-2);
+  font-size:14px;color:var(--ink);outline:none;border-radius:0}
+.auth-field input[list]:focus{border-color:var(--navy);background:#fff}
+.model-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.model-actions .admin-mini{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}

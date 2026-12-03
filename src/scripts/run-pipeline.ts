@@ -8,6 +8,7 @@ import { createClient } from '@supabase/supabase-js';
 import { keepProcessAlive } from '../lib/keep-process-alive';
 import { disabledPurposes, fetchAiControls, PURPOSE_LABELS, type SwitchablePurpose } from '../lib/ai-controls';
 import { applyControlsToEnv } from '../lib/ai-controls-env';
+import { applyAiModelToEnv, fetchActiveAiModel } from '../lib/ai-models-config';
 
 const SCRIPTS_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, '..', '..');
@@ -185,6 +186,11 @@ async function main() {
     const controls = await fetchAiControls();
     if (controls.note) console.warn(`⚠️  ${controls.note}`);
     applyControlsToEnv(controls);
+
+    // 后台「AI 接入」选中的默认模型：写进 env 后，本轮所有子进程（预筛/评分）
+    // 用的就是它。读不到（云库抖动/还没配）就保留 env 里原有的值，不阻断管线。
+    applyAiModelToEnv(await fetchActiveAiModel());
+
     aiDisabled = disabledPurposes(controls);
     if (aiDisabled.length > 0) {
       console.warn(`⏸  后台已关闭：${aiDisabled.map(p => PURPOSE_LABELS[p]).join('、')}——本类调用不消耗模型额度`);
