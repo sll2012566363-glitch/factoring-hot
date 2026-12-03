@@ -156,7 +156,7 @@ export interface ErrorDoc {
 export const ERROR_CODES: ErrorDoc[] = [
   { status: '400', meaning: '参数不对，或 cursor 不可用', action: '按返回的 code 修正；cursor 失效时从第一页重来，别自动放宽查询' },
   { status: '404', meaning: '这一期还没出刊，或文章不存在', action: '先取 latest，再按返回的 publish_at 决定什么时候再来' },
-  { status: '429', meaning: '请求太密（默认 60 次/分钟/IP）', action: '按 Retry-After 等待，不要并发重试' },
+  { status: '429', meaning: '请求太密：接口与 RSS 各有独立额度，实际值见 X-RateLimit-Limit 响应头', action: '按 Retry-After 等待，不要并发重试' },
   { status: '5xx', meaning: '服务端异常', action: '指数退避，先用上次成功的结果；公开服务不承诺 SLA' },
 ];
 

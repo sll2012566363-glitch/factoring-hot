@@ -8,6 +8,7 @@ import {
   SITE_NAME,
   originFromHeaders,
 } from '@/lib/agent-config';
+import { checkRateLimit, rateLimitFor } from '@/lib/public-api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,9 @@ export const dynamic = 'force-dynamic';
  * 版本号与端点索引（机器可读）。Skill 与 MCP 客户端可用它判断服务是否更新。
  */
 export async function GET(request: NextRequest) {
+  const limited = await checkRateLimit(request);
+  if (limited) return limited;
+
   const origin = originFromHeaders(request.headers);
 
   return new NextResponse(
@@ -41,7 +45,12 @@ export async function GET(request: NextRequest) {
         feeds: RSS_FEEDS.map(f => ({ name: f.name, path: f.path, description: f.desc })),
         mcp: { path: '/api/mcp', transport: 'streamable-http', tools: MCP_TOOLS.map(t => t.name) },
         categories: CATEGORIES.map(c => ({ id: c.id, name: c.name })),
-        rateLimit: { requestsPerMinute: 60, header: 'Retry-After on 429' },
+        rateLimit: {
+          requestsPerMinute: rateLimitFor('api'),
+          feedsPerMinute: rateLimitFor('feed'),
+          imageProxyPerMinute: rateLimitFor('proxy'),
+          header: 'Retry-After on 429',
+        },
         generatedAt: new Date().toISOString(),
       },
       null,

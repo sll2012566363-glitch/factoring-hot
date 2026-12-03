@@ -61,99 +61,11 @@ export function checkETagMatch(request: NextRequest, etag: string): NextResponse
   return null;
 }
 
-// ── Rate limiter: Upstash Redis (cross-instance) + in-memory fallback ──
-interface RateEntry {
-  count: number;
-  windowStart: number;
-}
-
-const rateMap = new Map<string, RateEntry>();
-const RATE_WINDOW_MS = 60_000; // 1 minute window
-const RATE_LIMIT = Math.min(Math.max(Number(process.env.PUBLIC_API_RATE_LIMIT) || 60, 10), 600);
-const MAX_RATE_KEYS = 10_000;
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-const RATE_REDIS_TIMEOUT_MS = 1_500;
-
-function getClientIP(request: NextRequest): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
-  );
-}
-
-/**
- * Fixed-window counter in Upstash Redis via the REST pipeline API.
- * Returns the hit count for the current window, or null when Redis is
- * unavailable (not configured, timeout, error) so the caller can fall
- * back to the in-memory limiter.
- */
-async function redisRateIncrement(ip: string): Promise<number | null> {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
-  try {
-    const windowKey = `rl:${ip}:${Math.floor(Date.now() / RATE_WINDOW_MS)}`;
-    const response = await fetch(`${UPSTASH_URL}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${UPSTASH_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify([
-        ['INCR', windowKey],
-        ['EXPIRE', windowKey, '120'],
-      ]),
-      signal: AbortSignal.timeout(RATE_REDIS_TIMEOUT_MS),
-    });
-    if (!response.ok) return null;
-    const data = await response.json() as Array<{ result?: unknown }>;
-    const count = data?.[0]?.result;
-    return typeof count === 'number' ? count : null;
-  } catch {
-    return null;
-  }
-}
-
-function rateLimitResponse(): NextResponse {
-  return NextResponse.json(
-    { error: `Rate limit exceeded. Max ${RATE_LIMIT} requests per minute.` },
-    {
-      status: 429,
-      headers: {
-        'Retry-After': '60',
-        'X-RateLimit-Limit': String(RATE_LIMIT),
-        'X-RateLimit-Remaining': '0',
-      },
-    }
-  );
-}
-
-export async function checkRateLimit(request: NextRequest): Promise<NextResponse | null> {
-  const ip = getClientIP(request);
-
-  // Cross-instance enforcement via Redis; on failure or when not configured,
-  // degrade to the in-memory counter (single-instance safety net only).
-  const redisCount = await redisRateIncrement(ip);
-  if (redisCount !== null) {
-    return redisCount > RATE_LIMIT ? rateLimitResponse() : null;
-  }
-
-  const now = Date.now();
-  if (rateMap.size > MAX_RATE_KEYS || Math.random() < 0.01) {
-    for (const [key, value] of rateMap) {
-      if (now - value.windowStart > RATE_WINDOW_MS) rateMap.delete(key);
-    }
-  }
-  const entry = rateMap.get(ip);
-
-  if (!entry || now - entry.windowStart > RATE_WINDOW_MS) {
-    rateMap.set(ip, { count: 1, windowStart: now });
-    return null;
-  }
-
-  entry.count++;
-  return entry.count > RATE_LIMIT ? rateLimitResponse() : null;
-}
+// 限流器本体搬去了 src/lib/rate-limit.ts：那个模块不碰数据库客户端，
+// 可以在 Node 里直接跑测试；这里只做再导出，让既有调用方不必改 import。
+import { rateLimitFor } from './rate-limit';
+export { checkRateLimit } from './rate-limit';
+export { rateLimitFor };
 
 // ── Standard JSON response builder ─────────────────────────────────
 export function jsonResponse(body: unknown, request: NextRequest, extraHeaders?: Record<string, string>): NextResponse {
@@ -175,6 +87,10 @@ export function jsonResponse(body: unknown, request: NextRequest, extraHeaders?:
     'Cache-Control': 'public, max-age=60, s-maxage=60',
     'Access-Control-Allow-Origin': '*',
     'X-Content-Type-Options': 'nosniff',
+    // 这个 builder 的所有使用方都在 api 限流范围内（都先过 checkRateLimit），
+    // 所以这里声明 api 额度是准确的，不会出现「没限流却说有限额」。
+    'X-RateLimit-Limit': String(rateLimitFor('api')),
+    'X-RateLimit-Scope': 'api',
     ...extraHeaders,
   };
 
@@ -269,6 +185,10 @@ export function rssResponse(request: NextRequest, xml: string): NextResponse {
       'ETag': etag,
       'Cache-Control': 'public, max-age=300, s-maxage=900',
       'Access-Control-Allow-Origin': '*',
+      // 把 feed 的额度写进 200 响应：阅读器能自己控制节奏，
+      // 冒烟也能据此确认这条路由确实在限流范围内（而不是靠打满去试探，那样会误伤）。
+      'X-RateLimit-Limit': String(rateLimitFor('feed')),
+      'X-RateLimit-Scope': 'feed',
     },
   });
 }

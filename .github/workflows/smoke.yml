@@ -165,15 +165,43 @@ jobs:
           PY
 
           echo "--- RSS 全量订阅 ---"
+          FEED_LIMIT=""
           for path in /feed.xml /feed/full.xml /feed/all.xml /feed/daily.xml /feed/weekly.xml /feed/monthly.xml; do
             f="/tmp/feed$(echo "$path" | tr '/' '_')"
-            code=$(curl -s -o "$f" -w "%{http_code}" --max-time 60 "$BASE$path")
+            h="/tmp/feedh$(echo "$path" | tr '/' '_')"
+            code=$(curl -s -D "$h" -o "$f" -w "%{http_code}" --max-time 60 "$BASE$path")
             n=$( (grep -oE '<item>' "$f" || true) | wc -l | tr -d ' ')
             echo "$path  状态=$code  条目=$n  字节=$(wc -c < "$f" | tr -d ' ')"
             [ "$code" = "200" ] || FAIL=1
             [ "$n" -ge 1 ] || FAIL=1
             grep -q '<rss' "$f" || FAIL=1
+            # 200 响应里必须声明它受哪份额度约束 —— 不做 limit 的路由不会带这个头。
+            # 只验「接了线」，不去打满试探：没有 Redis 时计数在各自实例里，
+            # 打满也可能打不中，那样是拿偶发失败换一个不稳的断言。
+            grep -qi '^x-ratelimit-scope: feed' "$h" || FAIL=1
+            lim=$(grep -i '^x-ratelimit-limit:' "$h" | tr -d '\r' | awk '{print $2}')
+            [ -n "$lim" ] || FAIL=1
+            if [ -z "$FEED_LIMIT" ]; then FEED_LIMIT="$lim"; fi
+            [ "$lim" = "$FEED_LIMIT" ] || FAIL=1
           done
+          echo "feed 额度=$FEED_LIMIT"
+
+          echo "--- 版本接口宣称的额度要与 feed 实测一致 ---"
+          curl -s -o /tmp/ver.json -w "version_status=%{http_code}\n" --max-time 30 "$BASE/api/v1/version" || FAIL=1
+          FEED_LIMIT="$FEED_LIMIT" python3 - <<'PY' || FAIL=1
+          import json, os
+          d = json.load(open('/tmp/ver.json'))
+          rl = d.get('rateLimit') or {}
+          api, feed, proxy = rl.get('requestsPerMinute'), rl.get('feedsPerMinute'), rl.get('imageProxyPerMinute')
+          assert isinstance(api, int) and api > 0, rl
+          assert isinstance(feed, int) and feed > 0, rl
+          assert isinstance(proxy, int) and proxy > 0, rl
+          # 三份预算必须分开：共用一份的话，读一篇文章就能把查接口的额度耗光
+          assert api != feed or feed != proxy, rl
+          measured = os.environ.get('FEED_LIMIT')
+          assert str(feed) == measured, f'version 说 {feed}，feed 响应头说 {measured}'
+          print('rateLimit api=%d feed=%d proxy=%d' % (api, feed, proxy))
+          PY
 
           echo "--- 条件请求应拿到 304 ---"
           etag=$(curl -sI --max-time 30 "$BASE/feed.xml" | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')

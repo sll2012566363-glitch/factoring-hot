@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dns from 'node:dns/promises';
+import { checkRateLimit } from '@/lib/public-api-utils';
 
 export const runtime = 'nodejs';
 
@@ -60,6 +61,11 @@ async function fetchPublicImage(initialUrl: string) {
   throw new Error('Too many redirects');
 }
 export async function GET(request: NextRequest) {
+  // 这条路由是替别人出站抓图的：不限流就是一个免费图床 + 带宽放大器。
+  // 额度比 JSON 接口宽得多（一篇文章页就要十几张图），只挡「抓图循环」这种。
+  const limited = await checkRateLimit(request, { scope: 'proxy' });
+  if (limited) return limited;
+
   const imageUrl = request.nextUrl.searchParams.get('url');
   if (!imageUrl) {
     return new NextResponse('Missing url parameter', { status: 400 });

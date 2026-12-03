@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { API_VERSION, CATEGORIES, originFromHeaders } from '@/lib/agent-config';
+import { rateLimitFor } from '@/lib/public-api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +66,8 @@ ${CATEGORIES.map(c => `- \`${c.id}\`：${c.name}——${c.desc}`).join('\n')}
 - 日报 18:00、周报每周日 18:00、月报每月最后一天 18:00（均为北京时间）出刊；
   未到点会返回 404 并给出 \`publish_at\`，这不是"没有内容"。
 - \`score\` 是内部排序用的关注度分，不是质量评级，不要拿它做结论。
-- 限流 60 次/分钟/IP，超了返回 429，按 Retry-After 等，不要并发重试。
+- 限流：接口 ${rateLimitFor('api')} 次/分钟/IP，RSS ${rateLimitFor('feed')} 次/分钟/IP，
+  超了返回 429，按 Retry-After 等，不要并发重试。
 
 ## 也可以走 MCP
 

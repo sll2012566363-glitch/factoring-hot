@@ -6,6 +6,7 @@ import {
   siteOrigin,
   articlePermalink,
   itemDescriptionHtml,
+  checkRateLimit,
   type RssItem,
 } from '@/lib/public-api-utils';
 import { CATEGORY_LABELS } from '@/lib/agent-config';
@@ -65,6 +66,9 @@ export async function buildArticlesFeed(request: NextRequest, opts: {
   path: string;
   category?: string;
 }): Promise<Response> {
+  // 限流放在查库之前：超限的请求连一次 Supabase 查询都不该发出去。
+  const limited = await checkRateLimit(request, { scope: 'feed' });
+  if (limited) return limited;
   const origin = siteOrigin(request);
   const since = new Date(Date.now() - opts.days * 86_400_000).toISOString();
 
@@ -100,6 +104,9 @@ export async function buildArticlesFeed(request: NextRequest, opts: {
 
 /** 日报 feed：保留最近 30 期，每期一个条目。 */
 export async function buildDailyFeed(request: NextRequest): Promise<Response> {
+  // 限流放在查库之前：超限的请求连一次 Supabase 查询都不该发出去。
+  const limited = await checkRateLimit(request, { scope: 'feed' });
+  if (limited) return limited;
   const origin = siteOrigin(request);
   const servable = latestServableDate();
 
@@ -151,6 +158,9 @@ function dailyDescriptionHtml(report: any): string {
 
 /** 周报 feed：保留最近 12 期。 */
 export async function buildWeeklyFeed(request: NextRequest): Promise<Response> {
+  // 限流放在查库之前：超限的请求连一次 Supabase 查询都不该发出去。
+  const limited = await checkRateLimit(request, { scope: 'feed' });
+  if (limited) return limited;
   const origin = siteOrigin(request);
   const { data, error } = await adminClient
     .from('weekly_reports')
@@ -189,6 +199,9 @@ export async function buildWeeklyFeed(request: NextRequest): Promise<Response> {
 
 /** 月报 feed：保留最近 12 期。 */
 export async function buildMonthlyFeed(request: NextRequest): Promise<Response> {
+  // 限流放在查库之前：超限的请求连一次 Supabase 查询都不该发出去。
+  const limited = await checkRateLimit(request, { scope: 'feed' });
+  if (limited) return limited;
   const origin = siteOrigin(request);
   const { data, error } = await adminClient
     .from('monthly_reports')

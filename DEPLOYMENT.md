@@ -156,6 +156,35 @@ npm run report -- monthly 2026 7
 
 ---
 
+## 🚦 限流
+
+三份独立预算，各记各的账。分开的原因很实在：读一篇带十几张图的文章，
+不该把「查接口」的额度一起吃掉。
+
+| 范围 | 覆盖路径 | 默认额度 | 环境变量 |
+|------|----------|----------|----------|
+| `api` | `/api/v1/*`、`/api/public/*` | 60 次/分钟/IP | `PUBLIC_API_RATE_LIMIT` |
+| `feed` | `/feed/*`（含各栏目变体） | 120 次/分钟/IP | `PUBLIC_FEED_RATE_LIMIT` |
+| `proxy` | `/api/img-proxy` | 240 次/分钟/IP | `PUBLIC_IMG_PROXY_RATE_LIMIT` |
+
+额度夹在 10–600 之间；`0` 与空值一律当「没配」，回落到默认值。
+响应的 `X-RateLimit-Limit` / `X-RateLimit-Scope` 直接说明当前额度，
+`/api/v1/version` 里的 `rateLimit` 字段也是从同一处读的——不会出现「文档说 60、实际是 30」。
+
+超限返回 429 + `Retry-After: 60` + `X-RateLimit-*`。**限流在查库之前**：
+被拦的请求一次 Supabase 查询都不会发出去。
+
+### 全局限流 vs 单实例兜底（重要）
+
+配了 `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` 才是全局限流（跨实例、跨冷启动）。
+没配时退回进程内计数：**serverless 下每个实例各记各的**，只挡得住「同一个实例被循环打」，
+挡不住分布式刷。要真挡住分布式刷，得在边缘层做（Vercel Firewall / Cloudflare），
+这不是应用代码能替代的。
+
+Redis 读不到（没配/超时/报错）时按 fail-open 处理：限流变弱，而不是全站 503。
+
+---
+
 ## 🎨 前端页面
 
 | 页面 | 路径 | 说明 |

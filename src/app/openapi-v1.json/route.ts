@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { API_VERSION, CATEGORIES, SITE_NAME, originFromHeaders } from '@/lib/agent-config';
+import { rateLimitFor } from '@/lib/public-api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,7 +115,7 @@ export async function GET(request: NextRequest) {
             200: { description: 'OK', content: { 'application/json': { schema: itemsResponse } } },
             304: { description: '内容未变化' },
             400: { description: '参数不合法', content: { 'application/json': { schema: errorResponse } } },
-            429: { description: '超出限流（60 次/分钟/IP）', headers: { 'Retry-After': { schema: { type: 'string' } } } },
+            429: { description: `超出限流（${rateLimitFor('api')} 次/分钟/IP，RSS 为 ${rateLimitFor('feed')}）`, headers: { 'Retry-After': { schema: { type: 'string' } }, 'X-RateLimit-Limit': { schema: { type: 'string' } }, 'X-RateLimit-Scope': { schema: { type: 'string' } } } },
           },
         },
       },
