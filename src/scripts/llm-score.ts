@@ -14,6 +14,7 @@ import {
   SIGNAL_MIN_SCORE,
 } from '@/lib/content-policy';
 import { isScriptInvoked } from '@/lib/script-entry';
+import { readUsage, recordAiCall } from '@/lib/ai-accounting';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -22,7 +23,7 @@ const supabase = createClient(
 
 const LLM_API_URL = process.env.LLM_API_URL || 'https://api.deepseek.com/v1';
 const LLM_API_KEY = process.env.LLM_API_KEY!;
-const MODEL = process.env.LLM_MODEL || 'step-3.7-flash';
+const MODEL = process.env.LLM_MODEL || 'deepseek-chat';
 
 const AUTHORITY_SOURCE_IDS = new Set<string>(
   (() => {
@@ -146,6 +147,7 @@ export async function scoreWithDeepSeek(article: Article): Promise<ScoreResult |
 
 返回JSON: {"score": 0, "dimensions": {"frontier": 0, "industry_model": 0, "regulatory": 0, "dispute": 0, "normative": 0}, "excerpt": "基于原文事实的一句话摘要", "reason": "引用原文具体事实的选稿理由"}`;
 
+  const callStartedAt = Date.now();
   try {
     const response = await fetch(`${LLM_API_URL}/chat/completions`, {
       method: 'POST',
@@ -172,12 +174,33 @@ export async function scoreWithDeepSeek(article: Article): Promise<ScoreResult |
     if (!response.ok) {
       const errBody = await response.text();
       console.log(`  API error ${response.status}: ${errBody.substring(0, 100)}`);
+      await recordAiCall(supabase, {
+        purpose: 'score',
+        model: MODEL,
+        ok: false,
+        statusCode: response.status,
+        latencyMs: Date.now() - callStartedAt,
+        articleId: article.id,
+        error: `HTTP ${response.status} ${errBody}`,
+      });
       return null;
     }
 
     const data = await response.json() as {
       choices: Array<{ finish_reason?: string; message: { content?: string; reasoning_content?: string } }>;
     };
+    const usage = readUsage(data);
+    await recordAiCall(supabase, {
+      purpose: 'score',
+      model: MODEL,
+      ok: true,
+      statusCode: response.status,
+      latencyMs: Date.now() - callStartedAt,
+      articleId: article.id,
+      promptTokens: usage.promptTokens ?? undefined,
+      completionTokens: usage.completionTokens ?? undefined,
+      totalTokens: usage.totalTokens ?? undefined,
+    });
     const choice = data.choices?.[0];
     const raw = choice?.message?.content?.trim() || '';
     if (!raw) {
@@ -212,6 +235,14 @@ export async function scoreWithDeepSeek(article: Article): Promise<ScoreResult |
   } catch (error) {
     const msg = (error as Error).message;
     console.log(`  Request error: ${msg.substring(0, 80)}`);
+    await recordAiCall(supabase, {
+      purpose: 'score',
+      model: MODEL,
+      ok: false,
+      latencyMs: Date.now() - callStartedAt,
+      articleId: article.id,
+      error: msg,
+    });
     return null;
   }
 }
@@ -264,6 +295,7 @@ export async function scoreWithMedian(article: Article): Promise<ScoreResult | n
  * "网络不通"——两者的处置办法完全不同。
  */
 async function probeLlm(): Promise<{ ok: boolean; detail: string }> {
+  const startedAt = Date.now();
   try {
     const response = await fetch(`${LLM_API_URL}/chat/completions`, {
       method: 'POST',
@@ -276,11 +308,36 @@ async function probeLlm(): Promise<{ ok: boolean; detail: string }> {
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (response.ok) return { ok: true, detail: 'ok' };
+    if (response.ok) {
+      await recordAiCall(supabase, {
+        purpose: 'probe',
+        model: MODEL,
+        ok: true,
+        statusCode: response.status,
+        latencyMs: Date.now() - startedAt,
+      });
+      return { ok: true, detail: 'ok' };
+    }
     const body = (await response.text()).replace(/\s+/g, ' ').substring(0, 180);
+    await recordAiCall(supabase, {
+      purpose: 'probe',
+      model: MODEL,
+      ok: false,
+      statusCode: response.status,
+      latencyMs: Date.now() - startedAt,
+      error: `HTTP ${response.status} ${body}`,
+    });
     return { ok: false, detail: `HTTP ${response.status} ${body}` };
   } catch (error) {
-    return { ok: false, detail: (error as Error).message.substring(0, 120) };
+    const message = (error as Error).message;
+    await recordAiCall(supabase, {
+      purpose: 'probe',
+      model: MODEL,
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      error: message,
+    });
+    return { ok: false, detail: message.substring(0, 120) };
   }
 }
 

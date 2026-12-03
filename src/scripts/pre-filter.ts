@@ -14,6 +14,7 @@ import {
 } from '../lib/relevance';
 import { isScriptInvoked } from '../lib/script-entry';
 import { fallbackDecision, readBatchDecisions } from '../lib/pre-filter-decisions';
+import { readUsage, recordAiCall } from '../lib/ai-accounting';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -22,6 +23,7 @@ const supabase = createClient(
 
 const LLM_API_URL = process.env.LLM_API_URL || 'https://api.deepseek.com/v1';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
+const LLM_MODEL = process.env.LLM_MODEL || 'deepseek-chat';
 
 interface Article {
   id: string;
@@ -124,6 +126,7 @@ ${articleList}
 {"items": [{"index": 1, "relevant": true}, {"index": 2, "relevant": false}]}
 只返回JSON，不要其他内容。`;
 
+  const callStartedAt = Date.now();
   try {
       const response = await fetch(`${LLM_API_URL}/chat/completions`, {
         method: 'POST',
@@ -132,7 +135,7 @@ ${articleList}
           'Authorization': `Bearer ${LLM_API_KEY}`,
         },
         body: JSON.stringify({
-          model: process.env.LLM_MODEL || 'step-3.7-flash',
+          model: LLM_MODEL,
           messages: [{ role: 'user', content: prompt }],
           response_format: { type: 'json_object' },
           temperature: 0.1,
@@ -144,7 +147,17 @@ ${articleList}
       });
 
       if (!response.ok) {
+        const errBody = (await response.text()).replace(/\s+/g, ' ');
         console.log(`  LLM API error ${response.status}, 保守处理本批：仅高置信关键词命中保留`);
+        await recordAiCall(supabase, {
+          purpose: 'pre_filter',
+          model: LLM_MODEL,
+          ok: false,
+          statusCode: response.status,
+          latencyMs: Date.now() - callStartedAt,
+          batchSize: batch.length,
+          error: `HTTP ${response.status} ${errBody}`,
+        });
         fallbackOnLLMFailure(batch, results);
         return;
       }
@@ -152,6 +165,18 @@ ${articleList}
       const data = await response.json() as {
         choices: Array<{ message: { content: string } }>;
       };
+      const usage = readUsage(data);
+      await recordAiCall(supabase, {
+        purpose: 'pre_filter',
+        model: LLM_MODEL,
+        ok: true,
+        statusCode: response.status,
+        latencyMs: Date.now() - callStartedAt,
+        batchSize: batch.length,
+        promptTokens: usage.promptTokens ?? undefined,
+        completionTokens: usage.completionTokens ?? undefined,
+        totalTokens: usage.totalTokens ?? undefined,
+      });
       const raw = data.choices?.[0]?.message?.content || '{}';
       const parsed = parseBatchPayload(raw);
       if (!parsed) {
@@ -170,6 +195,14 @@ ${articleList}
   } catch (error) {
     const msg = (error as Error).message;
     console.log(`  LLM batch error: ${msg.substring(0, 60)}, 保守处理本批：仅高置信关键词命中保留`);
+    await recordAiCall(supabase, {
+      purpose: 'pre_filter',
+      model: LLM_MODEL,
+      ok: false,
+      latencyMs: Date.now() - callStartedAt,
+      batchSize: batch.length,
+      error: msg,
+    });
     fallbackOnLLMFailure(batch, results);
   }
 }
