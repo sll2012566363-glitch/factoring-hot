@@ -19,10 +19,16 @@ type SessionLike = {
     email?: string;
     phone?: string;
   };
+  /**
+   * 云库 access token。SDK 的 CloudSession 自带这个字段，登录态就存在 localStorage 里；
+   * 后台聚合接口要在服务端用它向云库确认身份，所以这里必须往上传，而不是只留 user.id。
+   */
+  accessToken?: string;
 };
 
 type AuthContextValue = {
   session: SessionLike | null;
+  accessToken: string | null;
   profile: Profile | null;
   loading: boolean;
   isAdmin: boolean;
@@ -129,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
+      accessToken: session?.accessToken ?? null,
       profile,
       loading,
       isAdmin: profile?.role === 'admin' && profile.status === 'active',

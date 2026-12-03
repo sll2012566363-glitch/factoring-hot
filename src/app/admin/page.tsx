@@ -2,7 +2,19 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, BarChart3, Eye, Heart, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  Coins,
+  Eye,
+  Heart,
+  RefreshCw,
+  ShieldCheck,
+  Timer,
+  Users,
+} from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
@@ -13,9 +25,17 @@ import {
   setUserRole,
   setUserStatus,
 } from '@/lib/account';
+import { fetchAiUsage } from '@/lib/ai-console';
 import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser } from '@/lib/cloud';
+import type { AiUsagePayload } from '@/lib/ai-usage';
 
-type Tab = 'overview' | 'users' | 'content';
+type Tab = 'overview' | 'users' | 'content' | 'ai';
+
+const PURPOSE_LABELS: Record<string, string> = {
+  pre_filter: '预筛（判断是否值得打分）',
+  score: '评分（五维打分）',
+  probe: '探活（模型可用性探测）',
+};
 
 function formatTime(value?: string | null): string {
   if (!value) return '—';
@@ -26,6 +46,24 @@ function formatTime(value?: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(value));
+}
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat('zh-CN').format(value);
+}
+
+/** token 量级差很大（探活几十，批量评分几千），统一到「万」更好比。 */
+function formatTokens(value: number): string {
+  if (value >= 1000000) return `${(value / 10000).toFixed(0)} 万`;
+  if (value >= 10000) return `${(value / 10000).toFixed(1)} 万`;
+  return formatNumber(value);
+}
+
+function DeltaBadge({ value }: { value: number | null }) {
+  if (value === null) return <small>无对比基准</small>;
+  const rounded = Math.round(value);
+  const className = `ai-delta ${rounded > 0 ? 'is-up' : rounded < 0 ? 'is-down' : ''}`;
+  return <small className={className}>{rounded > 0 ? `↑ ${rounded}%` : rounded < 0 ? `↓ ${Math.abs(rounded)}%` : '持平'} 环比上期</small>;
 }
 
 function maskEmail(value: string): string {
@@ -41,7 +79,7 @@ function maskPhone(value: string): string {
 }
 
 export default function AdminPage() {
-  const { session, profile, loading: authLoading, isAdmin, openLogin } = useAuth();
+  const { session, profile, loading: authLoading, isAdmin, openLogin, accessToken } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [top, setTop] = useState<AdminTopArticle[]>([]);
@@ -51,6 +89,9 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [aiUsage, setAiUsage] = useState<AiUsagePayload | null>(null);
+  const [aiError, setAiError] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -76,6 +117,25 @@ export default function AdminPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const loadAiUsage = useCallback(async () => {
+    if (!isAdmin || !accessToken) return;
+    setAiLoading(true);
+    setAiError('');
+    const result = await fetchAiUsage(accessToken, days);
+    if (result.ok) setAiUsage(result.payload);
+    else {
+      setAiUsage(null);
+      // 401/403 说明 token 或权限出了问题，直接说出来，不要让面板空着。
+      setAiError(result.message);
+    }
+    setAiLoading(false);
+  }, [isAdmin, accessToken, days]);
+
+  useEffect(() => {
+    // 只在切到 AI 页时取数：这块要扫几千行记账，不值得每次进后台都跑。
+    if (tab === 'ai') void loadAiUsage();
+  }, [tab, loadAiUsage]);
 
   async function changeRole(user: AdminUser, role: 'member' | 'admin') {
     setActionMessage('');
@@ -113,6 +173,10 @@ export default function AdminPage() {
           <li>今日：北京时间当日 00:00 起</li>
           <li>数据仅覆盖本站站内阅读与互动</li>
         </ul>
+      </section>
+      <section className="rail-card">
+        <span className="rail-kicker">AI 运营</span>
+        <p>「模型参与率」是假象与真相的分界线：它掉到 0，说明这一轮全是规则兜底，内容照常更新但 AI 没出力。</p>
       </section>
     </>
   );
@@ -153,9 +217,17 @@ export default function AdminPage() {
               <button type="button" className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>
                 <Eye size={14} /> 内容表现
               </button>
+              <button type="button" className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
+                <Bot size={14} /> AI 运营
+              </button>
             </div>
-            <button type="button" className="admin-refresh" onClick={refresh} disabled={loading}>
-              <RefreshCw size={14} className={loading ? 'spin' : ''} /> {loading ? '刷新中' : '刷新数据'}
+            <button
+              type="button"
+              className="admin-refresh"
+              onClick={() => { void refresh(); if (tab === 'ai') void loadAiUsage(); }}
+              disabled={loading || aiLoading}
+            >
+              <RefreshCw size={14} className={loading || aiLoading ? 'spin' : ''} /> {loading || aiLoading ? '刷新中' : '刷新数据'}
             </button>
           </div>
 
@@ -311,6 +383,234 @@ export default function AdminPage() {
                 </table>
               </div>
             </section>
+          )}
+          {tab === 'ai' && (
+            <>
+              <div className="admin-block-head" style={{ marginBottom: 14 }}>
+                <div>
+                  <span className="rail-kicker">AI operations</span>
+                  <h2>AI 在做什么、花了多少</h2>
+                </div>
+                <div className="admin-range">
+                  <button type="button" className={days === 7 ? 'active' : ''} onClick={() => setDays(7)}>近 7 天</button>
+                  <button type="button" className={days === 30 ? 'active' : ''} onClick={() => setDays(30)}>近 30 天</button>
+                </div>
+              </div>
+
+              {aiError && <p className="auth-error">{aiError}</p>}
+
+              {!aiError && aiUsage && !aiUsage.ready && (
+                <div className="ai-note">
+                  <strong>记账表还没建。</strong>{aiUsage.hint}
+                  在此之前，下面的调用量、token 与失败明细都是空的。
+                </div>
+              )}
+
+              {!aiError && !aiUsage && aiLoading && <p className="auth-loading">正在汇总近 {days} 天的模型调用…</p>}
+
+              {!aiError && aiUsage && (
+                <>
+                  <section className="admin-metrics">
+                    <article>
+                      <span><Bot size={14} /> 模型调用</span>
+                      <strong>{aiUsage.usage ? formatNumber(aiUsage.usage.current.calls) : '—'}</strong>
+                      <DeltaBadge value={aiUsage.usage?.growth.calls ?? null} />
+                    </article>
+                    <article>
+                      <span><AlertTriangle size={14} /> 失败率</span>
+                      <strong>{aiUsage.usage ? `${aiUsage.usage.current.failureRate}%` : '—'}</strong>
+                      <small>{aiUsage.usage ? `${aiUsage.usage.current.failures} 次失败 / ${aiUsage.usage.current.calls} 次调用` : '无数据'}</small>
+                    </article>
+                    <article>
+                      <span><Coins size={14} /> Token 消耗</span>
+                      <strong>{aiUsage.usage ? formatTokens(aiUsage.usage.current.totalTokens) : '—'}</strong>
+                      <small>{aiUsage.usage ? `输入 ${formatTokens(aiUsage.usage.current.promptTokens)} · 输出 ${formatTokens(aiUsage.usage.current.completionTokens)}` : '无数据'}</small>
+                    </article>
+                    <article>
+                      <span><Timer size={14} /> 平均延迟</span>
+                      <strong>{aiUsage.usage ? `${formatNumber(aiUsage.usage.current.avgLatencyMs)} ms` : '—'}</strong>
+                      <small>{aiUsage.usage ? `P95 ${formatNumber(aiUsage.usage.current.p95LatencyMs)} ms` : '无数据'}</small>
+                    </article>
+                  </section>
+
+                  <div className="ai-diag">
+                    <section className="admin-block">
+                      <div className="admin-block-head">
+                        <div><span className="rail-kicker">Funnel</span><h2>近 {days} 天选稿漏斗</h2></div>
+                        <span className="admin-block-note">入库 {formatNumber(aiUsage.content.funnel.total)} 篇</span>
+                      </div>
+                      <div className="ai-funnel">
+                        {(() => {
+                          const f = aiUsage.content.funnel;
+                          const base = Math.max(f.total, 1);
+                          const rows = [
+                            { label: '入库', value: f.total, cls: '' },
+                            { label: '规则淘汰', value: f.rejected, cls: 'is-reject' },
+                            { label: '待定', value: f.pending, cls: 'is-pending' },
+                            { label: '入选', value: f.selected, cls: 'is-selected' },
+                          ];
+                          return rows.map((row) => (
+                            <div key={row.label} className={`ai-funnel-row ${row.cls}`}>
+                              <em>{row.label}</em>
+                              <span className="ai-funnel-track"><i style={{ width: `${Math.max((row.value / base) * 100, row.value > 0 ? 1.5 : 0)}%` }} /></span>
+                              <span className="ai-funnel-val">{formatNumber(row.value)}</span>
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                      <p className="account-empty-text" style={{ marginTop: 14 }}>
+                        留下 {aiUsage.content.funnel.keptRate}%，最终入选 {aiUsage.content.funnel.selectedRate}%。
+                        规则淘汰发生在调用模型之前——它省下的钱，就是这一栏左边的数字。
+                      </p>
+                    </section>
+
+                    <section className="admin-block">
+                      <div className="admin-block-head">
+                        <div><span className="rail-kicker">Scoring</span><h2>评分构成与五维均值</h2></div>
+                        <span className="admin-block-note">均分 {aiUsage.content.scoring.avgScore ?? '—'} / 100</span>
+                      </div>
+                      <div className="ai-dims">
+                        {aiUsage.content.scoring.dimensions.map((dim) => (
+                          <div key={dim.key} className="ai-dim-row">
+                            <span>{dim.label}</span>
+                            <span className="ai-dim-track">
+                              <i style={{ width: `${dim.value === null ? 0 : Math.min((dim.value / 20) * 100, 100)}%` }} />
+                            </span>
+                            <b>{dim.value ?? '—'}</b>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="admin-permission-note" style={{ marginTop: 16 }}>
+                        <h3>模型参与率 {aiUsage.content.scoring.llmRate}%</h3>
+                        <p>
+                          已评分 {formatNumber(aiUsage.content.scoring.scored)} 篇，其中模型评分{' '}
+                          {formatNumber(aiUsage.content.scoring.llm)} 篇、规则兜底{' '}
+                          {formatNumber(aiUsage.content.scoring.rule)} 篇。
+                        </p>
+                        <p>这个数字掉下来，通常不是「模型偷懒」，而是额度、实名或密钥出了问题——先看下面的失败明细。</p>
+                      </div>
+                    </section>
+                  </div>
+
+                  <section className="admin-block">
+                    <div className="admin-block-head">
+                      <div><span className="rail-kicker">Daily volume</span><h2>逐日调用量</h2></div>
+                      <span className="admin-block-note">红色为当天有失败</span>
+                    </div>
+                    {(() => {
+                      const series = aiUsage.usage?.daily ?? [];
+                      const peak = Math.max(...series.map((point) => point.calls), 1);
+                      const step = Math.max(Math.ceil(series.length / 8), 1);
+                      return (
+                        <>
+                          <div className="ai-bars">
+                            {series.map((point, index) => (
+                              <div
+                                key={point.day}
+                                className={`ai-bar ${point.failures > 0 ? 'has-fail' : ''}`}
+                                title={`${point.day}：${point.calls} 次调用，${point.failures} 次失败，${formatNumber(point.totalTokens)} tokens`}
+                              >
+                                <i style={{ height: `${Math.max((point.calls / peak) * 100, point.calls > 0 ? 3 : 0)}%` }} />
+                                {(index % step === 0 || index === series.length - 1) && <span>{point.day.slice(5)}</span>}
+                              </div>
+                            ))}
+                          </div>
+                          <div className="ai-bars-legend">
+                            <span><i style={{ background: 'var(--navy)' }} />有调用</span>
+                            <span><i style={{ background: 'var(--red)' }} />有失败</span>
+                            <span>峰值 {formatNumber(peak)} 次/天</span>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </section>
+
+                  <div className="admin-grid">
+                    <section className="admin-block">
+                      <div className="admin-block-head">
+                        <div><span className="rail-kicker">By purpose</span><h2>按用途拆分</h2></div>
+                      </div>
+                      {!aiUsage.usage || aiUsage.usage.byPurpose.length === 0 ? (
+                        <p className="account-empty-text">近 {days} 天还没有模型调用记录。</p>
+                      ) : (
+                        <div className="admin-table-wrap">
+                          <table className="admin-table">
+                            <thead><tr><th>用途</th><th>调用</th><th>失败</th><th>Token</th><th>平均延迟</th></tr></thead>
+                            <tbody>
+                              {aiUsage.usage.byPurpose.map((row) => (
+                                <tr key={row.purpose}>
+                                  <td><strong>{PURPOSE_LABELS[row.purpose] || row.purpose}</strong><small>{row.purpose}</small></td>
+                                  <td>{formatNumber(row.calls)}</td>
+                                  <td>{row.failures > 0 ? `${row.failures}（${row.failureRate}%）` : '0'}</td>
+                                  <td>{formatTokens(row.totalTokens)}</td>
+                                  <td>{formatNumber(row.avgLatencyMs)} ms</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      {aiUsage.usage && aiUsage.usage.byModel.length > 0 && (
+                        <p className="account-empty-text" style={{ marginTop: 10 }}>
+                          模型：{aiUsage.usage.byModel.map((row) => `${row.model}（${formatNumber(row.calls)} 次）`).join(' · ')}
+                        </p>
+                      )}
+                    </section>
+
+                    <section className="admin-block">
+                      <div className="admin-block-head">
+                        <div><span className="rail-kicker">Recent failures</span><h2>最近失败</h2></div>
+                      </div>
+                      {!aiUsage.usage || aiUsage.usage.recentFailures.length === 0 ? (
+                        <p className="account-empty-text">这段时间没有失败的调用。降级通常就藏在这里——没有失败不等于模型在干活，看上面的模型参与率。</p>
+                      ) : (
+                        <div className="admin-table-wrap">
+                          <table className="admin-table">
+                            <thead><tr><th>时间</th><th>用途</th><th>错误</th></tr></thead>
+                            <tbody>
+                              {aiUsage.usage.recentFailures.map((row, index) => (
+                                <tr key={`${row.createdAt}-${index}`}>
+                                  <td>{formatTime(row.createdAt)}<small>{row.model}{row.statusCode ? ` · HTTP ${row.statusCode}` : ''}</small></td>
+                                  <td>{PURPOSE_LABELS[row.purpose] || row.purpose}</td>
+                                  <td className="ai-error-cell">{row.error}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+
+                  <section className="admin-block">
+                    <div className="admin-block-head">
+                      <div><span className="rail-kicker">Run history</span><h2>最近 12 轮管线</h2></div>
+                      <span className="admin-block-note">降级 = 跑完了但模型没参与</span>
+                    </div>
+                    {aiUsage.pipeline.runs.length === 0 ? (
+                      <p className="account-empty-text">还没有运行记录。</p>
+                    ) : (
+                      <ul className="ai-run-list">
+                        {aiUsage.pipeline.runs.map((run) => {
+                          const cls = run.degraded ? 'is-degraded' : run.status === 'finished' ? 'is-ok' : 'is-failed';
+                          const label = run.degraded ? '降级' : run.status === 'finished' ? '正常' : '失败';
+                          return (
+                            <li key={run.startedAt}>
+                              <time>{formatTime(run.startedAt)}</time>
+                              <span className={`ai-run-tag ${cls}`}>{label}</span>
+                              <span className="ai-run-steps">
+                                {run.trigger || '—'} · {run.stepsOk}/{run.stepsTotal} 步成功
+                                {run.degradedSteps.length > 0 ? ` · 降级环节：${run.degradedSteps.join('、')}` : ''}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
+            </>
           )}
         </>
       )}

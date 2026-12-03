@@ -135,14 +135,18 @@ type Database = {
 };
 
 /**
- * 云服务客户端（全站只初始化一次，Database / Auth / LLM 共用）。
- *
  * 这三个值来自 workbuddy_cloud_service 的 publicConfig，属于可公开的客户端配置：
  * endpoint 是当前应用的发布域名，publishableKey 只标识应用、本身不含权限，
  * 服务端按 Origin 精确匹配校验，所以不要改成 localhost 或任何硬编码域名之外的地址。
+ *
+ * 单独导出是为了让服务端校验管理员身份时复用同一份配置（见 src/lib/admin-guard.ts），
+ * 避免第二处硬编码的 endpoint 与这里漂移。
  */
-export const cloud = createWorkBuddyCloud<Database>({
+export const cloudConfig = {
   endpoint: 'https://factoring-hot-news.app.workbuddy.host',
   oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
   publishableKey: 'wbpk_hZW7EJzEdVDNghJsga67y2_nyOm66hV66RSuZp8FTTCvuFEeU7rBEL9',
-});
+} as const;
+
+/** 云服务客户端（全站只初始化一次，Database / Auth / LLM 共用）。 */
+export const cloud = createWorkBuddyCloud<Database>(cloudConfig);

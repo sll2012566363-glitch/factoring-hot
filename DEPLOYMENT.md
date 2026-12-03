@@ -109,6 +109,19 @@ npm run report -- monthly 2026 7
 | `weekly_reports` | 周报 | 五大板块 (JSONB) |
 | `monthly_reports` | 月刊 | 五大板块 + 编委会 |
 | `report_archives` | 归档 | pdf_url, markdown_url |
+| `pipeline_runs` | 管线运行记录 | status, trigger, metrics.degraded |
+| `ai_calls` | 模型调用记账（后台 AI 运营） | purpose, ok, latency_ms, total_tokens |
+
+### 需要手工执行的迁移
+
+`schema.sql` 只覆盖建站初期的表。之后新增的表都以 `supabase/migrations/*.sql` 增量发布，
+**没有自动跑迁移的 CI**，必须手动在 Supabase Dashboard → SQL Editor 里执行：
+
+| 迁移文件 | 作用 | 不执行的后果 |
+|----------|------|--------------|
+| `20261203_ai_calls.sql` | 建 `ai_calls` 表 + `ai_usage_daily` 视图 | 记账静默跳过（脚本不报错），后台「AI 运营」显示待初始化 |
+
+执行后在后台 `/admin` → 「AI 运营」应能看到调用量、token 与失败明细。
 
 ---
 

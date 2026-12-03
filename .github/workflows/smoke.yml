@@ -103,6 +103,19 @@ jobs:
               print('::warning::模型未参与评分：' + str(ai.get('message')))
           PY
 
+          echo "--- 后台接口鉴权 ---"
+          # 后台聚合接口必须拒绝匿名调用。这里只验"关门"，不验"门里的人"——
+          # 管理员身份的验证需要真实登录态，冒烟环境没有。
+          code=$(curl -s -o /tmp/admin_anon.json -w "%{http_code}" --max-time 30 "$BASE/api/admin/ai-usage")
+          echo "ai-usage（无 token）状态=$code"
+          [ "$code" = "401" ] || FAIL=1
+
+          code=$(curl -s -o /tmp/admin_fake.json -w "%{http_code}" --max-time 30 \
+            -H "authorization: Bearer not-a-real-token" "$BASE/api/admin/ai-usage")
+          echo "ai-usage（伪造 token）状态=$code"
+          # 上游对无效 token 的具体状态码可能变（401/403），但绝不能是 200。
+          [ "$code" != "200" ] || FAIL=1
+
           echo "--- MCP 服务端 ---"
           curl -s --max-time 30 -o /tmp/mcp.json -w "mcp_status=%{http_code}\n" \
             -X POST "$BASE/api/mcp" \
