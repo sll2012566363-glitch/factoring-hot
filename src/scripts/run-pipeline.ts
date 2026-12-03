@@ -22,13 +22,16 @@ const supabase = createClient(
 
 interface RunRecord {
   phase: string;
-  exit: 'ok' | 'failed' | 'timeout';
+  // degraded = 步骤跑完了、数据也落了库，但外部依赖（模型）没参与。
+  // 它既不是成功也不是失败：必须单独记，否则模型挂掉两周没人发现。
+  exit: 'ok' | 'failed' | 'timeout' | 'degraded';
   duration_s: number;
 }
 
 /** Persist metrics; monitoring failures must not look like successful runs. */
 async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk: boolean) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;
+    const degradedSteps = steps.filter(s => s.exit === 'degraded').map(s => s.phase);
     const { error } = await supabase.from('pipeline_runs').insert({
       status: allOk ? 'finished' : 'failed',
       trigger: mode,
@@ -38,6 +41,8 @@ async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk:
         pipeline_version: 2,
         steps_ok: steps.filter(s => s.exit === 'ok').length,
         steps_total: steps.length,
+        degraded: degradedSteps.length > 0,
+        degraded_steps: degradedSteps,
       },
       step_results: steps,
     });
@@ -81,11 +86,14 @@ function runStep(name: string, script: string): Promise<RunRecord> {
       clearTimeout(timer);
       const record: RunRecord = {
         phase: name,
-        exit: code === 0 ? 'ok' : timedOut ? 'timeout' : 'failed',
+        // 退出码 2 是步骤自己报的「降级完成」：数据可用，但依赖缺席。
+        exit: code === 0 ? 'ok' : code === 2 && !timedOut ? 'degraded' : timedOut ? 'timeout' : 'failed',
         duration_s: Math.round((Date.now() - stepStart) / 1000),
       };
       if (code === 0) {
         console.log(`✓ ${name} 完成 (${record.duration_s}s)`);
+      } else if (record.exit === 'degraded') {
+        console.warn(`⚠ ${name} 降级完成 (${record.duration_s}s)：数据已落库，但外部模型未参与`);
       } else {
         console.error(`✗ ${name} 失败: exit=${code} signal=${signal}${timedOut ? ' (timeout)' : ''}`);
       }
@@ -133,13 +141,17 @@ async function main() {
     for (const [name, script, blocking] of steps) {
       const record = await runStep(name, script);
       records.push(record);
-      if (record.exit !== 'ok') {
+      // degraded 不算失败：数据已经进来了，只是模型没参与评分。
+      if (record.exit === 'failed' || record.exit === 'timeout') {
         realtimeOk = false;
         if (blocking) break;
       }
     }
     if (!realtimeOk) process.exitCode = 1;
     await recordRun('realtime', 'realtime', records, realtimeOk);
+    if (records.some(r => r.exit === 'degraded')) {
+      console.warn('\n⚠️  本轮有步骤降级完成（模型未参与），已记入 pipeline_runs.metrics.degraded');
+    }
     return;
   }
 
@@ -158,7 +170,8 @@ async function main() {
   for (const [name, script, blocking] of steps) {
     const record = await runStep(name, script);
     records.push(record);
-    if (record.exit !== 'ok') {
+    // degraded 不算失败：数据已经进来了，只是模型没参与评分。
+    if (record.exit === 'failed' || record.exit === 'timeout') {
       allOk = false;
       // 核心链路失败才中断；LLM 评分等外部依赖失败时继续执行聚类与校准，
       // 否则一次 LLM 故障会让当天的抓取与事件聚类全部丢失。
@@ -167,11 +180,15 @@ async function main() {
   }
 
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+  const degraded = records.filter(r => r.exit === 'degraded');
   if (allOk) {
     console.log(`\n✅ 全链路管道完成，耗时 ${elapsed}s`);
   } else {
     console.error(`\n✗ 全链路管道存在失败步骤，耗时 ${elapsed}s`);
     process.exitCode = 1;
+  }
+  if (degraded.length > 0) {
+    console.warn(`⚠️  以降级方式完成：${degraded.map(r => r.phase).join('、')}（已记入 pipeline_runs.metrics.degraded）`);
   }
   await recordRun('full', 'full', records, allOk);
 }

@@ -32,3 +32,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 本地密钥备份（切换模型时会生成），任何情况都不入库
+.env*.bak-*

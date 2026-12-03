@@ -193,6 +193,14 @@ export async function GET(request: NextRequest) {
           responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } } },
         },
       },
+      '/status': {
+        get: {
+          tags: ['运行状态'],
+          summary: '管线与模型健康状态',
+          description: 'mode 为 llm / degraded / stale / unknown。degraded 表示数据正常但模型未参与评分。',
+          responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } } },
+        },
+      },
     },
     components: {
       headers: {

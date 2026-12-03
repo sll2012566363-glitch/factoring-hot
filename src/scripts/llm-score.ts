@@ -298,12 +298,16 @@ export async function runScore() {
   // 规则评分——抓取到的内容仍然完成评分、聚类与展示，不会整条链路停摆。
   const forceHeuristic = ['1', 'true', 'yes'].includes((process.env.SCORE_MODE || '').toLowerCase());
   let heuristicMode = forceHeuristic;
+  // 降级原因要能被上游读到：管线据此把这一轮记成 degraded 而不是成功，
+  // 否则模型悄悄挂掉两周也没人知道（2026-12 实际发生过一次）。
+  let degradeReason = forceHeuristic ? 'SCORE_MODE 强制规则评分' : '';
   if (forceHeuristic) {
     console.log('⚙️  SCORE_MODE 指定规则评分：跳过 LLM，直接走 heuristic 通道\n');
   } else {
     const probe = await probeLlm();
     if (!probe.ok) {
       heuristicMode = true;
+      degradeReason = probe.detail;
       console.log(`⚠️  LLM 探活失败（${probe.detail}）`);
       console.log('⚠️  本轮降级为规则评分：scoring_method=heuristic，分数待 LLM 恢复后重评\n');
     } else {
@@ -490,7 +494,15 @@ export async function runScore() {
     // 走到这里说明连数据库写入都失败了——数据没落库，必须让管道失败。
     throw new Error(`Scoring majority failure: ${failed}/${scoreable.length} writes failed (scored ${scored}).`);
   }
-  return { scored, failed, skipped: skipped + unscoreable.length, total: scoreable.length, heuristicScored };
+  return {
+    scored,
+    failed,
+    skipped: skipped + unscoreable.length,
+    total: scoreable.length,
+    heuristicScored,
+    degraded: heuristicMode,
+    degradeReason,
+  };
 }
 
 const isMain = isScriptInvoked(/llm-score/);
@@ -500,6 +512,14 @@ if (isMain) {
   // CLI exit early while requests are still queued.
   const keepAlive = setInterval(() => undefined, 1000);
   runScore()
+    .then((result) => {
+      if (result?.degraded) {
+        // 退出码 2 = 数据正常落库，但模型没有参与本轮。必须和 1（真失败）
+        // 区分开：上游据此记 degraded，而不是把整轮当成成功或失败。
+        console.warn(`\n⚠️  本轮走规则通道（${result.degradeReason || '未知原因'}）→ 退出码 2，供上游标记降级`);
+        process.exitCode = 2;
+      }
+    })
     .catch((error) => {
       console.error(error);
       process.exitCode = 1;

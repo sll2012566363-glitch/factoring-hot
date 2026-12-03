@@ -103,9 +103,14 @@ export async function GET(request: NextRequest) {
     const clusterOk = reconcileOk && await runStep('cluster', async () => (await import('@/scripts/cluster-events')).runClustering());
     const success = Boolean(fetchOk && enrichOk && scoreOk && reconcileOk && clusterOk);
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+    // 降级 ≠ 失败：数据正常入库，只是模型没参与评分，必须让调用方看得见。
+    const degraded = Boolean((results.score as { degraded?: boolean } | undefined)?.degraded);
 
     await lock.finish(success ? 'finished' : 'failed');
-    return NextResponse.json({ success, elapsed_seconds: Number(elapsed), results }, { status: success ? 200 : 500 });
+    return NextResponse.json(
+      { success, degraded, elapsed_seconds: Number(elapsed), results },
+      { status: success ? 200 : 500 }
+    );
   } catch (error) {
     await lock.finish('failed');
     return NextResponse.json(

@@ -105,6 +105,13 @@ export const V1_ENDPOINTS: EndpointDoc[] = [
     cadence: '需要时',
     params: '—',
   },
+  {
+    group: '运行状态',
+    path: '/api/v1/status',
+    summary: '管线与模型健康状态：模型是否真参与本轮评分、调度是否中断',
+    cadence: '需要时',
+    params: '—',
+  },
 ];
 
 export interface RssFeedDoc {
