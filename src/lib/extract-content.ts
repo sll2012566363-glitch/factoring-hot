@@ -38,6 +38,14 @@ export const REMOVE_SELECTORS = [
   '[class*="cart"]', '[class*="shopping"]',
   '[class*="jigou"]',   /* 经观智讯等机构入口 */
   '[class*="smart-news"]', '[class*="smartinfo"]',
+  // 政府站无障碍 / 简繁转换工具条（天津 jrgz.tj.gov.cn 等站正文顶部常混入）
+  //   <a id="simplifiedLink">简体</a><span class="jgline">|</span>
+  //   <a id="translateLink">繁体</a><a id="toolbarSwitch">无障碍</a>
+  //   <a id="zzmsbtn"><img class="wza-img">…</a><span>长者模式</span>
+  '#simplifiedLink', '#traditionalLink', '#translateLink', '#toolbarSwitch', '#zzmsbtn',
+  '.wza-img', '.jgline',
+  '[id*="simplifiedLink"]', '[id*="translateLink"]', '[id*="traditionalLink"]',
+  '[id*="toolbarSwitch"]', '[id*="zzms"]', '[id*="wza-"]', '[class*="wza-"]', '[class*="jgline"]',
 ].join(', ');
 
 /** 链接密度剪枝：文本大半是链接的块（导航/页脚/推荐列表）直接删 */
@@ -98,8 +106,14 @@ function stripLeadingNoise($: cheerio.CheerioAPI, $root: any): void {
     const linkCount = $el.find('a').length;
     const imgCount = $el.find('img').length;
 
-    // 有真实内容的元素（长文本 / 含图）→ 停止剥离
-    if (text.length > 80 || imgCount > 0) return false;
+    // 无障碍 / 简繁工具条（结构特征最可靠）：天津政府站正文顶部的
+    // 「简体|繁体|无障碍|长者模式」按钮行，含 zzms 无障碍 logo 图。
+    const hasAccessibilityToolbar = $el.find(
+      '[id*="simplifiedLink"],[id*="translateLink"],[id*="traditionalLink"],[id*="toolbarSwitch"],[id*="zzms"],[class*="wza-"]'
+    ).length > 0;
+    // 简繁/无障碍按钮行的文本特征：只有"简体|繁体|无障碍|长者模式"这类短词时才判工具条
+    const isToolbarText = text.length > 0 && text.length < 40 &&
+      /(简体|繁体|无障碍|长者模式|简繁|读屏|关怀版|适老)/.test(text);
 
     // 导航特征命中 → 删除
     const isNavLike =
@@ -107,7 +121,7 @@ function stripLeadingNoise($: cheerio.CheerioAPI, $root: any): void {
       NAV_KEYWORDS.test(cls) ||
       /(nav|top-?bar|head-?nav|user-?nav|login-?bar|tool-?bar|member|func-?bar|subscription)/i.test(cls);
 
-    if (isNavLike || (text.length < 30 && linkCount > 0)) {
+    if (hasAccessibilityToolbar || isToolbarText || isNavLike || (text.length < 30 && linkCount > 0)) {
       $el.remove();
       stripped++;
       // 不 return false → 继续检查下一个兄弟元素
@@ -115,6 +129,9 @@ function stripLeadingNoise($: cheerio.CheerioAPI, $root: any): void {
       // 空标签 / 脚本 → 也删
       $el.remove();
       stripped++;
+    } else if (text.length > 80 || imgCount > 0) {
+      // 有真实内容的元素（长文本 / 含真图）→ 停止剥离
+      return false;
     } else {
       // 不确定是什么但也不像导航 → 停止
       return false;
