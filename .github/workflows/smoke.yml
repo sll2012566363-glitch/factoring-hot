@@ -119,6 +119,37 @@ jobs:
           # 上游对无效 token 的具体状态码可能变（401/403），但绝不能是 200。
           [ "$code" != "200" ] || FAIL=1
 
+          echo "--- 云库 RPC 门禁（只验匿名进不去） ---"
+          # 云库的 RPC 授权给了 anon（代理对已登录用户也用 anon 角色），
+          # 真正的那道门在函数体内。所以这里不能验 HTTP 状态是不是 401，
+          # 只能验「匿名打过去被函数体拦住」：必须 4xx 且 message 是
+          # forbidden / not authenticated，不能是 200 + 数据。
+          # 这一条是为「有人删掉函数里的 is_admin() 检查」准备的。
+          CLOUD="https://factoring-hot-news.app.workbuddy.host"
+          # publishableKey 本来就随前端 bundle 公开，不构成额外暴露
+          PUBKEY="wbpk_hZW7EJzEdVDNghJsga67y2_nyOm66hV66RSuZp8FTTCvuFEeU7rBEL9"
+          for fn in admin_feedbacks admin_audit_logs admin_set_feedback_status claim_admin_when_orphaned; do
+            # 改状态那个函数没有全默认参数，空 body 会先被 PostgREST 判成
+            # PGRST202「找不到无参函数」，还没进函数体 —— 那样验的不是门禁。必须带齐参数。
+            if [ "$fn" = "admin_set_feedback_status" ]; then
+              payload='{"p_id":1,"p_status":"handled"}'
+            else
+              payload='{}'
+            fi
+            body="/tmp/rpc_${fn}.json"
+            code=$(curl -s -o "$body" -w "%{http_code}" --max-time 30 -X POST \
+              "$CLOUD/.cloud/database/rest/rpc/$fn" \
+              -H "x-wb-webapp-access-key: $PUBKEY" \
+              -H 'content-type: application/json' -d "$payload")
+            msg=$(python3 -c "import json;print(json.load(open('$body')).get('message',''))" 2>/dev/null)
+            echo "$fn 匿名 → $code / $msg"
+            case "$msg" in
+              forbidden|'not authenticated') ;;
+              *) FAIL=1 ;;
+            esac
+            [ "$code" != "200" ] || FAIL=1
+          done
+
           echo "--- MCP 服务端 ---"
           curl -s --max-time 30 -o /tmp/mcp.json -w "mcp_status=%{http_code}\n" \
             -X POST "$BASE/api/mcp" \
