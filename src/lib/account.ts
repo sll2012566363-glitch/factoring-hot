@@ -157,10 +157,43 @@ export async function fetchAdminActivity(limit = 20): Promise<AdminActivity[]> {
   return (data as AdminActivity[]) || [];
 }
 
-export async function fetchAdminUsers(): Promise<AdminUser[]> {
-  const { data, error } = await cloud.database.rpc('admin_users');
-  if (error) return [];
-  return (data as AdminUser[]) || [];
+/**
+ * 用户列表分页。
+ *
+ * 平台自带的 admin_users() 无参数、全量返回，每行还带两个 count 子查询；
+ * 用户一多就是「拉全表 + N 次子查询」。这里走自己建的 admin_users_page()，
+ * 服务端分页 + count(*) OVER() 一次带回总数，不用再单独发一次 count 查询。
+ *
+ * 排序由数据库定：last_seen_at DESC NULLS LAST, user_id。
+ * user_id 是必要的第二排序键——只按 last_seen_at 排，同一时刻的几行在翻页时
+ * 顺序可能变，会出现某一行重复出现、另一行永远翻不到。
+ */
+export type AdminUserPage = { rows: AdminUser[]; total: number };
+
+type AdminUserPageRow = AdminUser & { total_count: number | string };
+
+export async function fetchAdminUsersPage(opts: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+} = {}): Promise<AdminUserPage> {
+  const { data, error } = await cloud.database.rpc('admin_users_page', {
+    p_limit: opts.limit ?? 25,
+    p_offset: opts.offset ?? 0,
+    p_search: opts.search?.trim() || null,
+  });
+  if (error) {
+    console.error('admin_users_page failed:', error);
+    return { rows: [], total: 0 };
+  }
+  const rows = (data as AdminUserPageRow[]) || [];
+  // count(*) OVER() 在空结果集里没有行可挂，所以总数从第一行取；没有行就是 0
+  const rawTotal = rows[0]?.total_count;
+  const total = typeof rawTotal === 'string' ? Number(rawTotal) : rawTotal ?? 0;
+  return {
+    rows: rows.map(({ total_count: _ignored, ...rest }) => rest as AdminUser),
+    total: Number.isFinite(total) ? total : 0,
+  };
 }
 
 export async function setUserRole(userId: string, role: UserRole): Promise<string | null> {

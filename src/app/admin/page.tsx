@@ -25,7 +25,7 @@ import {
   fetchAdminFeedbacks,
   fetchAdminOverview,
   fetchAdminTopArticles,
-  fetchAdminUsers,
+  fetchAdminUsersPage,
   fetchAiControlRows,
   claimAdminWhenOrphaned,
   setAiControl,
@@ -37,6 +37,15 @@ import {
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
 import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
+import {
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZES,
+  clampPage,
+  describePage,
+  hasNext,
+  hasPrev,
+  offsetOf,
+} from '@/lib/paging';
 import {
   countByStatus,
   describeFeedbackStatus,
@@ -125,17 +134,23 @@ export default function AdminPage() {
   const [noteDraft, setNoteDraft] = useState<Record<number, string>>({});
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [recoveryMessage, setRecoveryMessage] = useState('');
+  const [userTotal, setUserTotal] = useState(0);
+  const [userPage, setUserPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [userQuery, setUserQuery] = useState('');
+  const [userSearchDraft, setUserSearchDraft] = useState('');
+  const [usersLoading, setUsersLoading] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
     setError('');
     try {
-      const [nextOverview, nextTop, nextActivity, nextUsers, nextAudit, nextFeedbacks] = await Promise.all([
+      // 用户列表不再跟着首屏拉全量：它现在按页取（见 loadUsers）。
+      const [nextOverview, nextTop, nextActivity, nextAudit, nextFeedbacks] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminTopArticles(days, 12),
         fetchAdminActivity(24),
-        fetchAdminUsers(),
         fetchAdminAuditLogs(60),
         fetchAdminFeedbacks(120),
       ]);
@@ -143,7 +158,6 @@ export default function AdminPage() {
       setOverview(nextOverview);
       setTop(nextTop);
       setActivity(nextActivity);
-      setUsers(nextUsers);
       setAudit(nextAudit);
       // 反馈跟着首屏一起拉：Tab 上的待处理角标要在一进后台就能看见，
       // 不能等管理员正好点到那一页才出现——那样角标等于没有。
@@ -156,6 +170,29 @@ export default function AdminPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  /**
+   * 取一页用户。翻页与搜索都走它，不再动首屏那批统计。
+   * 取回后用 clampPage 校正页码：删到只剩一页时，停在第 2 页会看到空表格。
+   */
+  const loadUsers = useCallback(async (page: number, query: string) => {
+    if (!isAdmin) return;
+    setUsersLoading(true);
+    const result = await fetchAdminUsersPage({
+      limit: userPageSize,
+      offset: offsetOf(page, userPageSize),
+      search: query,
+    });
+    setUsers(result.rows);
+    setUserTotal(result.total);
+    setUserPage(clampPage(page, result.total, userPageSize));
+    setUsersLoading(false);
+  }, [isAdmin, userPageSize]);
+
+  useEffect(() => {
+    void loadUsers(userPage, userQuery);
+    // userPageSize 变了要回到第 1 页，否则 offset 会指到别的地方
+  }, [loadUsers, userPage, userQuery]);
 
   const loadAiUsage = useCallback(async () => {
     if (!isAdmin || !accessToken) return;
@@ -228,7 +265,8 @@ export default function AdminPage() {
       return;
     }
     setActionMessage(`已将 ${user.display_name || '该用户'} 设为${role === 'admin' ? '管理员' : '普通用户'}`);
-    await refresh();
+    // 重取当前页：整页 refresh 会把人从第 3 页甩回第 1 页
+    await loadUsers(userPage, userQuery);
   }
 
   async function toggleAiControl(row: AiControlRow) {
@@ -255,7 +293,7 @@ export default function AdminPage() {
       return;
     }
     setActionMessage(`已${next === 'active' ? '启用' : '停用'} ${user.display_name || '该用户'}`);
-    await refresh();
+    await loadUsers(userPage, userQuery);
   }
 
   async function tryRecovery() {
@@ -363,13 +401,14 @@ export default function AdminPage() {
               className="admin-refresh"
               onClick={() => {
                 void refresh();
+                void loadUsers(userPage, userQuery);
                 if (tab === 'ai') void loadAiUsage();
                 if (tab === 'feedback') void loadFeedbacks();
               }}
-              disabled={loading || aiLoading || feedbackLoading}
+              disabled={loading || aiLoading || feedbackLoading || usersLoading}
             >
-              <RefreshCw size={14} className={loading || aiLoading || feedbackLoading ? 'spin' : ''} />{' '}
-              {loading || aiLoading || feedbackLoading ? '刷新中' : '刷新数据'}
+              <RefreshCw size={14} className={loading || aiLoading || feedbackLoading || usersLoading ? 'spin' : ''} />{' '}
+              {loading || aiLoading || feedbackLoading || usersLoading ? '刷新中' : '刷新数据'}
             </button>
           </div>
 
@@ -445,10 +484,48 @@ export default function AdminPage() {
             <section className="admin-block">
               <div className="admin-block-head">
                 <div><span className="rail-kicker">Users</span><h2>用户与权限</h2></div>
-                <span className="admin-block-note">共 {users.length} 人</span>
+                <span className="admin-block-note">
+                  {usersLoading ? '读取中…' : `共 ${userTotal} 人`}
+                </span>
               </div>
+
+              <form
+                className="admin-search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setUserPage(1); // 换搜索词必须回到第 1 页，否则可能停在一个不存在的页
+                  setUserQuery(userSearchDraft.trim());
+                }}
+              >
+                <input
+                  type="search"
+                  value={userSearchDraft}
+                  onChange={(event) => setUserSearchDraft(event.target.value)}
+                  placeholder="按昵称、邮箱、手机号或机构搜索"
+                  aria-label="搜索用户"
+                />
+                <button type="submit" className="admin-mini">搜索</button>
+                {userQuery && (
+                  <button
+                    type="button"
+                    className="admin-mini"
+                    onClick={() => {
+                      setUserSearchDraft('');
+                      setUserPage(1);
+                      setUserQuery('');
+                    }}
+                  >
+                    清除
+                  </button>
+                )}
+              </form>
+
               {users.length === 0 ? (
-                <p className="account-empty-text">还没有用户登录过。</p>
+                <p className="account-empty-text">
+                  {userQuery
+                    ? `没有匹配「${userQuery}」的用户。`
+                    : '还没有用户登录过。'}
+                </p>
               ) : (
                 <div className="admin-table-wrap">
                   <table className="admin-table admin-table--users">
@@ -490,6 +567,41 @@ export default function AdminPage() {
                   </table>
                 </div>
               )}
+
+              <div className="admin-pager">
+                <span className="admin-pager-info">{describePage(userPage, userTotal, userPageSize)}</span>
+                <div className="admin-pager-controls">
+                  <select
+                    value={userPageSize}
+                    onChange={(event) => {
+                      setUserPageSize(Number(event.target.value));
+                      setUserPage(1);
+                    }}
+                    aria-label="每页条数"
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>每页 {size} 条</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="admin-mini"
+                    disabled={!hasPrev(userPage, userTotal, userPageSize) || usersLoading}
+                    onClick={() => setUserPage((page) => Math.max(1, page - 1))}
+                  >
+                    上一页
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-mini"
+                    disabled={!hasNext(userPage, userTotal, userPageSize) || usersLoading}
+                    onClick={() => setUserPage((page) => page + 1)}
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+
               <div className="admin-permission-note">
                 <h3>权限边界</h3>
                 <p><strong>普通用户</strong>：浏览公开内容、点赞、查看自己的阅读记录与资料。</p>
