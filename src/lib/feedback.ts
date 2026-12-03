@@ -118,3 +118,19 @@ export function sortForReview<T extends { status?: string | null; created_at: st
     return Date.parse(b.created_at) - Date.parse(a.created_at);
   });
 }
+
+/**
+ * 提交时用哪个备注。
+ *
+ * 编辑框里显示的是「草稿 ?? 原备注」，所以提交也必须用同一套回退：
+ * 只看草稿的话，没编辑过的行会传 undefined，库里把 undefined 当成「清空」，
+ * 于是点一下「重新打开」就把原有备注抹掉了。空串是有意义的输入（表示要清空），
+ * 所以不能用 `||` 回退。
+ */
+export function resolveNote(
+  draft: string | undefined,
+  existing: string | null | undefined
+): string | null {
+  const value = draft ?? existing ?? null;
+  return value === null ? null : value;
+}

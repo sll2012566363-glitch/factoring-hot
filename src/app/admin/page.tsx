@@ -42,6 +42,7 @@ import {
   describeFeedbackStatus,
   describeWaiting,
   pagePath,
+  resolveNote,
   shortCategory,
   sortForReview,
 } from '@/lib/feedback';
@@ -182,20 +183,28 @@ export default function AdminPage() {
   const loadFeedbacks = useCallback(async () => {
     if (!isAdmin) return;
     setFeedbackLoading(true);
-    setFeedbackMessage('');
+    // 这里**不**清提示：标记成功后紧跟着就是这次刷新，一清就把刚写的「已标记」抹掉了。
+    // 需要清的时候（切页签、再次操作）由调用方自己清。
     // 一次拉全量再由前端筛：反馈总量很小，来回切筛选不该每次都打一遍数据库。
     setFeedbacks(sortForReview(await fetchAdminFeedbacks(120)));
     setFeedbackLoading(false);
   }, [isAdmin]);
 
   useEffect(() => {
-    if (tab === 'feedback') void loadFeedbacks();
+    if (tab !== 'feedback') return;
+    setFeedbackMessage('');
+    void loadFeedbacks();
   }, [tab, loadFeedbacks]);
 
   async function markFeedback(row: FeedbackRow, status: 'open' | 'handled' | 'ignored') {
     setFeedbackMessage('');
     setFeedbackBusy(row.id);
-    const error = await setFeedbackStatus(row.id, status, noteDraft[row.id]);
+    // 沿用输入框里显示的那个值：没动过就是原备注（见 resolveNote 的注释）
+    const error = await setFeedbackStatus(
+      row.id,
+      status,
+      resolveNote(noteDraft[row.id], row.admin_note) ?? undefined
+    );
     setFeedbackBusy(null);
     if (error) {
       setFeedbackMessage(error);

@@ -7,6 +7,7 @@ import {
   isOpen,
   pagePath,
   shortCategory,
+  resolveNote,
   sortForReview,
   waitingDays,
   FEEDBACK_STATUSES,
@@ -189,5 +190,23 @@ describe('sortForReview', () => {
     const copy = sortForReview(rows);
     assert.notEqual(copy, rows);
     assert.equal(rows[0].id, 1);
+  });
+});
+
+describe('resolveNote', () => {
+  it('没编辑过就沿用原备注——否则点一下按钮备注就没了', () => {
+    assert.equal(resolveNote(undefined, '重复提交'), '重复提交');
+  });
+
+  it('编辑过用编辑后的', () => {
+    assert.equal(resolveNote('改过的备注', '重复提交'), '改过的备注');
+  });
+
+  it('清空输入框应该真的清空，不能被原备注顶回来', () => {
+    assert.equal(resolveNote('', '重复提交'), '');
+  });
+
+  it('本来就没有备注也不编辑，提交空值', () => {
+    assert.equal(resolveNote(undefined, null), null);
   });
 });
