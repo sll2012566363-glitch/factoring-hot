@@ -1,4 +1,7 @@
 import { createWorkBuddyCloud } from '@tencent-ai/workbuddy-cloud-sdk';
+import { cloudConfig } from '@/lib/cloud-config';
+
+export { cloudConfig };
 
 type FeedbackRow = {
   id: number;
@@ -141,6 +144,13 @@ type Database = {
         Update: Partial<ArticleLikeInsert>;
         Relationships: [];
       };
+      // 公开只读（RLS: USING(true)），写入只能走 admin_set_ai_control()。
+      ai_controls: {
+        Row: { purpose: string; enabled: boolean; updated_at: string; updated_by: string | null; note: string | null };
+        Insert: { purpose: string; enabled?: boolean; note?: string | null };
+        Update: { enabled?: boolean; note?: string | null };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     // 云函数由 supabase-js 的 rpc 透传，具体返回结构在 src/lib/account.ts 里收口。
@@ -151,18 +161,11 @@ type Database = {
 };
 
 /**
- * 这三个值来自 workbuddy_cloud_service 的 publicConfig，属于可公开的客户端配置：
- * endpoint 是当前应用的发布域名，publishableKey 只标识应用、本身不含权限，
- * 服务端按 Origin 精确匹配校验，所以不要改成 localhost 或任何硬编码域名之外的地址。
+ * 云服务客户端（全站只初始化一次，Database / Auth / LLM 共用）。
  *
- * 单独导出是为了让服务端校验管理员身份时复用同一份配置（见 src/lib/admin-guard.ts），
- * 避免第二处硬编码的 endpoint 与这里漂移。
+ * 配置取自 `@/lib/cloud-config`（单独成文件是为了让 Node 脚本也能读同一份值，
+ * 而不必把浏览器向的 SDK 拖进脚本）。endpoint 是当前应用的发布域名，
+ * publishableKey 只标识应用、本身不含权限，服务端按 Origin 精确匹配校验，
+ * 所以不要改成 localhost 或任何硬编码域名之外的地址。
  */
-export const cloudConfig = {
-  endpoint: 'https://factoring-hot-news.app.workbuddy.host',
-  oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
-  publishableKey: 'wbpk_hZW7EJzEdVDNghJsga67y2_nyOm66hV66RSuZp8FTTCvuFEeU7rBEL9',
-} as const;
-
-/** 云服务客户端（全站只初始化一次，Database / Auth / LLM 共用）。 */
 export const cloud = createWorkBuddyCloud<Database>(cloudConfig);

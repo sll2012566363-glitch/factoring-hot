@@ -33,6 +33,15 @@ describe('describeAuditDetail', () => {
     assert.equal(describeAuditDetail('login_blocked', { status: 'disabled' }), '账号状态：已停用');
   });
 
+  it('AI 开关变更说清开还是关', () => {
+    assert.equal(describeAuditDetail('admin_set_ai_control', { enabled: false }), '已关闭');
+    assert.equal(describeAuditDetail('admin_set_ai_control', { enabled: true }), '已开启');
+  });
+
+  it('AI 开关的 enabled 不是布尔时不给误导性文案', () => {
+    assert.equal(describeAuditDetail('admin_set_ai_control', { enabled: 'false' }), '');
+  });
+
   it('detail 为空或字段缺失时返回空串', () => {
     assert.equal(describeAuditDetail('login', null), '');
     assert.equal(describeAuditDetail('admin_set_role', {}), '');

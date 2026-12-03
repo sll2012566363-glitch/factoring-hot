@@ -24,8 +24,11 @@ import {
   fetchAdminOverview,
   fetchAdminTopArticles,
   fetchAdminUsers,
+  fetchAiControlRows,
+  setAiControl,
   setUserRole,
   setUserStatus,
+  type AiControlRow,
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
 import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
@@ -96,6 +99,9 @@ export default function AdminPage() {
   const [aiUsage, setAiUsage] = useState<AiUsagePayload | null>(null);
   const [aiError, setAiError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiControls, setAiControls] = useState<AiControlRow[]>([]);
+  const [controlMessage, setControlMessage] = useState('');
+  const [controlBusy, setControlBusy] = useState('');
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -128,7 +134,11 @@ export default function AdminPage() {
     if (!isAdmin || !accessToken) return;
     setAiLoading(true);
     setAiError('');
-    const result = await fetchAiUsage(accessToken, days);
+    const [result, controls] = await Promise.all([
+      fetchAiUsage(accessToken, days),
+      fetchAiControlRows(),
+    ]);
+    setAiControls(controls);
     if (result.ok) setAiUsage(result.payload);
     else {
       setAiUsage(null);
@@ -152,6 +162,21 @@ export default function AdminPage() {
     }
     setActionMessage(`已将 ${user.display_name || '该用户'} 设为${role === 'admin' ? '管理员' : '普通用户'}`);
     await refresh();
+  }
+
+  async function toggleAiControl(row: AiControlRow) {
+    setControlMessage('');
+    setControlBusy(row.purpose);
+    const error = await setAiControl(row.purpose, !row.enabled);
+    setControlBusy('');
+    if (error) {
+      setControlMessage(error);
+      return;
+    }
+    setControlMessage(
+      `${row.purpose === 'score' ? '评分' : '预筛'}调用已${row.enabled ? '关闭' : '开启'}，下一轮管线生效`
+    );
+    setAiControls(await fetchAiControlRows());
   }
 
   async function toggleStatus(user: AdminUser) {
@@ -375,6 +400,67 @@ export default function AdminPage() {
                   <button type="button" className={days === 30 ? 'active' : ''} onClick={() => setDays(30)}>近 30 天</button>
                 </div>
               </div>
+
+              <section className="admin-block">
+                <div className="admin-block-head">
+                  <div><span className="rail-kicker">Switches</span><h2>模型调用开关</h2></div>
+                  <span className="admin-block-note">下一轮管线生效 · 关掉即不再消耗额度</span>
+                </div>
+                {aiControls.length === 0 ? (
+                  <p className="account-empty-text">没有读到开关配置。</p>
+                ) : (
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead><tr><th>用途</th><th>当前</th><th>最后变更</th><th>操作</th></tr></thead>
+                      <tbody>
+                        {aiControls.map((row) => (
+                          <tr key={row.purpose}>
+                            <td>
+                              <strong>{PURPOSE_LABELS[row.purpose] || row.purpose}</strong>
+                              <small>
+                                {row.purpose === 'score'
+                                  ? '对通过预筛的文章做五维打分'
+                                  : row.purpose === 'pre_filter'
+                                    ? '批量判断标题是否属于本行业'
+                                    : ''}
+                              </small>
+                            </td>
+                            <td>
+                              <span className={`admin-status ${row.enabled ? 'is-active' : 'is-disabled'}`}>
+                                {row.enabled ? '开启' : '已关闭'}
+                              </span>
+                            </td>
+                            <td>{formatTime(row.updated_at)}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className={`admin-mini ${row.enabled ? 'is-danger' : ''}`}
+                                onClick={() => toggleAiControl(row)}
+                                disabled={controlBusy === row.purpose}
+                              >
+                                {controlBusy === row.purpose ? '保存中' : row.enabled ? '关闭' : '开启'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {controlMessage && <p className="auth-info">{controlMessage}</p>}
+                <div className="admin-permission-note">
+                  <h3>关掉之后会发生什么</h3>
+                  <p>
+                    关掉是「不发请求」，不是「这一步不跑」：预筛回到规则判定，评分回到规则打分，
+                    文章照常入库，只是分数质量下降，token 消耗归零。
+                  </p>
+                  <p>
+                    「探活」故意不设开关——它每次只发一个极小请求，却是唯一能在模型挂掉当天就发现的手段。
+                    关掉它等于自愿回到「两周没人发现」的状态。
+                  </p>
+                  <p>管线每轮开始读一次开关，改动从下一轮起生效，正在进行的那一轮不受影响。</p>
+                </div>
+              </section>
               <div className="admin-table-wrap">
                 <table className="admin-table">
                   <thead><tr><th>文章</th><th>浏览</th><th>点赞</th><th>点赞率</th><th>最近阅读</th></tr></thead>

@@ -68,3 +68,31 @@ describe('deriveAiStatus', () => {
     assert.equal(s.mode, 'llm');
   });
 });
+
+describe('derived status · 人工关闭（off）', () => {
+  it('metrics.ai_disabled 非空 → off，并说明关的是哪一类', () => {
+    const s = deriveAiStatus(mk({ metrics: { steps_ok: 5, steps_total: 5, ai_disabled: ['score'] } }), NOW);
+    assert.equal(s.mode, 'off');
+    assert.deepEqual(s.disabledPurposes, ['score']);
+    assert.ok(s.message.includes('score'));
+  });
+
+  it('人工关闭优先于降级：开关关着的时候，降级是预期结果不是故障', () => {
+    const s = deriveAiStatus(
+      mk({ metrics: { steps_ok: 4, steps_total: 5, degraded: true, degraded_steps: ['4/5 LLM评分'], ai_disabled: ['score'] } }),
+      NOW
+    );
+    assert.equal(s.mode, 'off');
+  });
+
+  it('老记录没有 ai_disabled 字段 → 仍然是 llm，不倒推成 osff', () => {
+    const s = deriveAiStatus(mk(), NOW);
+    assert.equal(s.mode, 'llm');
+    assert.deepEqual(s.disabledPurposes, []);
+  });
+
+  it('空数组不算关闭', () => {
+    const s = deriveAiStatus(mk({ metrics: { steps_ok: 5, steps_total: 5, ai_disabled: [] } }), NOW);
+    assert.equal(s.mode, 'llm');
+  });
+});

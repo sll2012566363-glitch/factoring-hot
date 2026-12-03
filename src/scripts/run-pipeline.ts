@@ -6,6 +6,8 @@ import { spawn } from 'child_process';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { keepProcessAlive } from '../lib/keep-process-alive';
+import { disabledPurposes, fetchAiControls, PURPOSE_LABELS, type SwitchablePurpose } from '../lib/ai-controls';
+import { applyControlsToEnv } from '../lib/ai-controls-env';
 
 const SCRIPTS_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, '..', '..');
@@ -28,6 +30,9 @@ interface RunRecord {
   duration_s: number;
 }
 
+/** 本轮被后台关掉、因而没调模型的用途。和 degraded 分开记：一个是故障，一个是主动刹车。 */
+let aiDisabled: SwitchablePurpose[] = [];
+
 /** Persist metrics; monitoring failures must not look like successful runs. */
 async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk: boolean) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;
@@ -43,6 +48,7 @@ async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk:
         steps_total: steps.length,
         degraded: degradedSteps.length > 0,
         degraded_steps: degradedSteps,
+        ai_disabled: aiDisabled,
       },
       step_results: steps,
     });
@@ -114,6 +120,17 @@ async function main() {
   const fetchOnly = args.includes('--fetch-only');
   const realtime = args.includes('--realtime');
 
+  // 后台开关只读一次，写进环境变量给子进程。抓取模式不调模型，不必读。
+  if (!fetchOnly) {
+    const controls = await fetchAiControls();
+    if (controls.note) console.warn(`⚠️  ${controls.note}`);
+    applyControlsToEnv(controls);
+    aiDisabled = disabledPurposes(controls);
+    if (aiDisabled.length > 0) {
+      console.warn(`⏸  后台已关闭：${aiDisabled.map(p => PURPOSE_LABELS[p]).join('、')}——本类调用不消耗模型额度`);
+    }
+  }
+
   if (fetchOnly) {
     console.log('🔄 快速抓取模式（仅抓取，不评分不聚类）...\n');
     const record = await runStep('1/1 抓取文章', 'src/scripts/fetch-sources.ts');
@@ -152,6 +169,9 @@ async function main() {
     if (records.some(r => r.exit === 'degraded')) {
       console.warn('\n⚠️  本轮有步骤降级完成（模型未参与），已记入 pipeline_runs.metrics.degraded');
     }
+    if (aiDisabled.length > 0) {
+      console.log(`⏸  本轮按后台开关跳过：${aiDisabled.map(p => PURPOSE_LABELS[p]).join('、')}`);
+    }
     return;
   }
 
@@ -189,6 +209,9 @@ async function main() {
   }
   if (degraded.length > 0) {
     console.warn(`⚠️  以降级方式完成：${degraded.map(r => r.phase).join('、')}（已记入 pipeline_runs.metrics.degraded）`);
+  }
+  if (aiDisabled.length > 0) {
+    console.log(`⏸  本轮按后台开关跳过：${aiDisabled.map(p => PURPOSE_LABELS[p]).join('、')}（已记入 pipeline_runs.metrics.ai_disabled）`);
   }
   await recordRun('full', 'full', records, allOk);
 }

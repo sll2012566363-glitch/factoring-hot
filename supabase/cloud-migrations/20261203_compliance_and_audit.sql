@@ -190,3 +190,48 @@ DROP POLICY IF EXISTS views_insert_self_or_guest ON public.article_views;
 CREATE POLICY views_insert_self_or_guest ON public.article_views
   FOR INSERT TO authenticated, anon
   WITH CHECK (owner_id IS NULL OR (owner_id = public.current_uid() AND public.is_active_user()));
+
+-- ── 9. AI 调用开关（2026-12-03 追加）──────────────────────────────────
+-- 为什么放云库而不是内容库：这里需要「面板一改、下一轮管线立刻生效」，
+-- 而云库的 DDL/RPC 可以用工具直接管理；内容库的迁移要走人工执行，不适合承载热配置。
+-- 安全性：只有两个布尔值，公开只读不构成风险；写入只能走 admin_set_ai_control()。
+CREATE TABLE public.ai_controls (
+  purpose text PRIMARY KEY,
+  enabled boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text,
+  note text
+);
+
+COMMENT ON TABLE public.ai_controls IS 'AI 调用开关：公开只读，仅管理员可改；管线在 GitHub Actions 里直接读这张表';
+
+ALTER TABLE public.ai_controls ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS ai_controls_read_all ON public.ai_controls;
+CREATE POLICY ai_controls_read_all ON public.ai_controls
+  FOR SELECT TO authenticated, anon USING (true);
+
+INSERT INTO public.ai_controls (purpose, enabled)
+VALUES ('pre_filter', true), ('score', true)
+ON CONFLICT (purpose) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.admin_set_ai_control(
+  p_purpose text, p_enabled boolean, p_note text DEFAULT NULL
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $$
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'forbidden'; END IF;
+  -- 探活不设开关：它是唯一能在模型挂掉当天发现的手段，关掉等于放弃告警。
+  IF p_purpose NOT IN ('pre_filter','score') THEN RAISE EXCEPTION 'invalid purpose'; END IF;
+  INSERT INTO public.ai_controls (purpose, enabled, updated_at, updated_by, note)
+  VALUES (p_purpose, p_enabled, now(), public.current_uid(), p_note)
+  ON CONFLICT (purpose) DO UPDATE
+    SET enabled = EXCLUDED.enabled,
+        updated_at = now(),
+        updated_by = EXCLUDED.updated_by,
+        note = COALESCE(EXCLUDED.note, public.ai_controls.note);
+  PERFORM public.log_audit('admin_set_ai_control', p_purpose, jsonb_build_object('enabled', p_enabled));
+END $$;
+
+REVOKE EXECUTE ON FUNCTION public.admin_set_ai_control(text, boolean, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_set_ai_control(text, boolean, text) TO authenticated, anon;

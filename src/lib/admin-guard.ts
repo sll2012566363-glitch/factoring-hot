@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { cloudConfig } from '@/lib/cloud';
+import { cloudConfig } from '@/lib/cloud-config';
 
 /**
  * 服务端管理员校验。

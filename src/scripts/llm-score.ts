@@ -15,6 +15,8 @@ import {
 } from '@/lib/content-policy';
 import { isScriptInvoked } from '@/lib/script-entry';
 import { readUsage, recordAiCall } from '@/lib/ai-accounting';
+import { isPurposeEnabled } from '@/lib/ai-controls';
+import { resolveAiControls } from '@/lib/ai-controls-env';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -358,7 +360,17 @@ export async function runScore() {
   // 降级原因要能被上游读到：管线据此把这一轮记成 degraded 而不是成功，
   // 否则模型悄悄挂掉两周也没人知道（2026-12 实际发生过一次）。
   let degradeReason = forceHeuristic ? 'SCORE_MODE 强制规则评分' : '';
-  if (forceHeuristic) {
+
+  // 后台开关优先级最高：明确关掉就不要再探活、更不要花钱。
+  const controls = await resolveAiControls();
+  if (controls.note) console.log(`⚠️  ${controls.note}`);
+  const disabledBySwitch = !isPurposeEnabled(controls, 'score');
+
+  if (disabledBySwitch) {
+    heuristicMode = true;
+    degradeReason = '后台已关闭「评分调用」';
+    console.log('⏸  后台已关闭评分调用：本轮只走规则评分，不消耗模型额度，也不记为降级\n');
+  } else if (forceHeuristic) {
     console.log('⚙️  SCORE_MODE 指定规则评分：跳过 LLM，直接走 heuristic 通道\n');
   } else {
     const probe = await probeLlm();
@@ -557,7 +569,10 @@ export async function runScore() {
     skipped: skipped + unscoreable.length,
     total: scoreable.length,
     heuristicScored,
-    degraded: heuristicMode,
+    // 人工关掉评分（后台开关）不算降级：那不是故障，是有人按了刹车。
+    // 两者混在一起，仪表盘就分不清「模型挂了」和「我关了它」。
+    degraded: heuristicMode && !disabledBySwitch,
+    disabled: disabledBySwitch,
     degradeReason,
   };
 }

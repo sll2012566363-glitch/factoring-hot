@@ -197,7 +197,7 @@ export async function GET(request: NextRequest) {
         get: {
           tags: ['运行状态'],
           summary: '管线与模型健康状态',
-          description: 'mode 为 llm / degraded / stale / unknown。degraded 表示数据正常但模型未参与评分。',
+          description: 'mode 为 llm / degraded / off / stale / unknown。degraded 表示数据正常但模型未参与评分；off 表示后台开关主动关闭了某类模型调用，后者是人为决定、不是故障。',
           responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } } },
         },
       },

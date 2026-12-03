@@ -97,9 +97,12 @@ jobs:
           d = json.load(open('/tmp/api_api_v1_status.json'))
           ai = d.get('ai', {})
           mode = ai.get('mode')
-          assert mode in ('llm', 'degraded', 'stale'), mode
+          # off = 后台开关主动关闭了某类调用，是人为决定，不该报成告警。
+          assert mode in ('llm', 'degraded', 'off', 'stale'), mode
           print('ai mode=', mode, '|', ai.get('message'))
-          if mode != 'llm':
+          if mode == 'off':
+              print('notice: 后台已关闭 AI 调用：' + str(ai.get('disabledPurposes')))
+          elif mode != 'llm':
               print('::warning::模型未参与评分：' + str(ai.get('message')))
           PY
 

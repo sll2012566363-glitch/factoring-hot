@@ -130,9 +130,15 @@ npm run report -- monthly 2026 7
 
 | 文件 | 作用 | 不执行的后果 |
 |------|------|--------------|
-| `20261203_compliance_and_audit.sql` | 建 `audit_logs`、`is_active_user()`、`delete_my_account()`、`admin_audit_logs()`，写入策略补停用校验 | 后台「审计」页无数据；账号注销按钮报错；**「停用账号」只剥夺管理权限，被停用的人仍能点赞** |
+| `20261203_compliance_and_audit.sql` | 建 `audit_logs`、`is_active_user()`、`delete_my_account()`、`admin_audit_logs()`、`ai_controls` 与 `admin_set_ai_control()`，写入策略补停用校验 | 后台「审计」与「AI 开关」无数据；账号注销按钮报错；**「停用账号」只剥夺管理权限，被停用的人仍能点赞** |
 
 该文件是记录而非可整段执行的脚本——云库工具一次只接受一条语句。
+
+### AI 调用开关放在云库的理由
+
+开关需要「面板一改、下一轮管线立刻生效」，所以不能放在要走人工迁移的内容库（Supabase）。
+管线在 GitHub Actions 里直接用 publishableKey 读云库的 `ai_controls` 表（两个布尔值，公开只读不构成风险），
+读不到时**一律按「开」处理**——宁可继续用 AI，也不能因为网络抖动把管线静默降级。
 
 ---
 

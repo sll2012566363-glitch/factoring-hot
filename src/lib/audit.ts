@@ -16,6 +16,7 @@ const ACTIONS: Record<string, AuditActionMeta> = {
   login_blocked: { label: '停用期间尝试登录', tone: 'red', hint: '账号已被停用，写入会被拒绝' },
   admin_set_role: { label: '调整角色', tone: 'gold', hint: '管理员操作' },
   admin_set_status: { label: '启停账号', tone: 'gold', hint: '管理员操作' },
+  admin_set_ai_control: { label: 'AI 开关', tone: 'gold', hint: '管理员操作，下一轮管线生效' },
   account_delete: { label: '注销账号', tone: 'red', hint: '用户本人发起，个人数据已删除' },
 };
 
@@ -44,6 +45,9 @@ export function describeAuditDetail(action: string, detail: Record<string, unkno
   if (action === 'signup' && role) return `初始角色：${ROLE_LABELS[role] ?? role}`;
   if (action === 'login_blocked' && status) return `账号状态：${STATUS_LABELS[status] ?? status}`;
   if (action === 'account_delete' && role) return `注销前角色：${ROLE_LABELS[role] ?? role}`;
+  if (action === 'admin_set_ai_control' && typeof detail.enabled === 'boolean') {
+    return detail.enabled ? '已开启' : '已关闭';
+  }
 
   return '';
 }

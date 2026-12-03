@@ -15,6 +15,8 @@ import {
 import { isScriptInvoked } from '../lib/script-entry';
 import { fallbackDecision, readBatchDecisions } from '../lib/pre-filter-decisions';
 import { readUsage, recordAiCall } from '../lib/ai-accounting';
+import { isPurposeEnabled } from '../lib/ai-controls';
+import { resolveAiControls } from '../lib/ai-controls-env';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -74,6 +76,15 @@ async function batchFilterWithLLM(articles: Article[]): Promise<Map<string, bool
 
   if (!LLM_API_KEY) {
     console.log('  ⚠ LLM_API_KEY not set; using deterministic core-topic fallback');
+    fallbackOnLLMFailure(articles, results);
+    return results;
+  }
+
+  // 后台开关：明确关掉就不要再发请求。规则兜底是本地算的，不花钱。
+  const controls = await resolveAiControls();
+  if (controls.note) console.log(`  ⚠ ${controls.note}`);
+  if (!isPurposeEnabled(controls, 'pre_filter')) {
+    console.log('  ⏸ 后台已关闭「预筛调用」：本轮按规则判定，不消耗模型额度');
     fallbackOnLLMFailure(articles, results);
     return results;
   }
