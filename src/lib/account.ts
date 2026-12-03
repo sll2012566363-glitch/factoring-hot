@@ -6,6 +6,7 @@ import type {
   AdminUser,
   ArticleLikeRow,
   ArticleViewRow,
+  AuditLogRow,
   Profile,
   UserRole,
   UserStatus,
@@ -175,4 +176,29 @@ export async function setUserStatus(userId: string, status: UserStatus): Promise
     p_status: status,
   });
   return error ? error.message : null;
+}
+
+/** 审计日志：函数内部校验 is_admin()，非管理员会直接拿到 forbidden。 */
+export async function fetchAdminAuditLogs(limit = 60): Promise<AuditLogRow[]> {
+  const { data, error } = await cloud.database.rpc('admin_audit_logs', { p_limit: limit });
+  if (error) {
+    console.error('admin_audit_logs failed:', error);
+    return [];
+  }
+  return (data as AuditLogRow[]) || [];
+}
+
+const DELETE_ACCOUNT_ERRORS: Record<string, string> = {
+  'not authenticated': '登录状态已失效，请重新登录后再试',
+  cannot_delete_last_admin: '当前账号是唯一管理员，不能注销。请先把管理权限交给其他人。',
+};
+
+/**
+ * 注销账号：删除本人资料、点赞与阅读记录（数据库里是一个 SECURITY DEFINER 函数，
+ * 只能删自己的，且会挡住「最后一个管理员」）。
+ */
+export async function deleteMyAccount(): Promise<string | null> {
+  const { error } = await cloud.database.rpc('delete_my_account');
+  if (!error) return null;
+  return DELETE_ACCOUNT_ERRORS[error.message] || `注销失败：${error.message}`;
 }

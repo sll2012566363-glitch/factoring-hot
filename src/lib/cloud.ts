@@ -98,6 +98,22 @@ export type AdminUser = Profile & {
   like_count: number;
 };
 
+/**
+ * 审计记录。表本身是服务端只写（RLS 开着且没有任何策略），
+ * 客户端只能通过 admin_audit_logs() 这个函数读，且函数内部再校验 is_admin()。
+ */
+export type AuditLogRow = {
+  id: number;
+  created_at: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_role: string | null;
+  action: string;
+  target_id: string | null;
+  target_name: string | null;
+  detail: Record<string, unknown> | null;
+};
+
 type Database = {
   public: {
     Tables: {

@@ -16,7 +16,7 @@ jobs:
           # 站点是"发布物"：任何页面都不该出现编辑部流程状态或未渲染的模板
           BANNED='待复核|待终审|待[ ]?AI[ ]?评估|\{\{data\.'
 
-          for path in / /all /report /report/weekly /report/monthly /topics /regions /about; do
+          for path in / /all /account /report /report/weekly /report/monthly /topics /regions /about; do
             f="/tmp/page$(echo "$path" | tr '/' '_').html"
             code=$(curl -s -o "$f" -w "%{http_code}" --max-time 40 "$BASE$path")
             hits=$( (grep -oE "$BANNED" "$f" || true) | wc -l | tr -d ' ')

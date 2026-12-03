@@ -32,6 +32,9 @@ type AuthContextValue = {
   profile: Profile | null;
   loading: boolean;
   isAdmin: boolean;
+  /** 账号被停用时非空：已强制登出，页面顶部据此提示原因。 */
+  blockedMessage: string;
+  clearBlocked: () => void;
   loginOpen: boolean;
   openLogin: () => void;
   closeLogin: () => void;
@@ -52,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [blockedMessage, setBlockedMessage] = useState('');
 
   const applySession = useCallback(async (nextSession: SessionLike | null) => {
     setSession(nextSession);
@@ -62,6 +66,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const ensured = await ensureProfile(nextSession);
     const resolved = ensured ?? (await loadMyProfile(nextSession.user.id));
+
+    // 账号被停用：登录态本身是云库签发的，前端拦不住「签发」，
+    // 但可以把人立刻踢出去并说明原因。真正的门是库里的 RLS（写入策略要求 status='active'）。
+    if (resolved && resolved.status !== 'active') {
+      try {
+        await cloud.auth.signOut();
+      } catch {
+        // 断网也必须能登出，本地状态照清
+      }
+      setSession(null);
+      setProfile(null);
+      setLoading(false);
+      setBlockedMessage('这个账号已被停用，无法继续使用。如需恢复，请联系站点负责人。');
+      return;
+    }
+
+    setBlockedMessage('');
     setProfile(resolved);
     setLoading(false);
   }, []);
@@ -139,17 +160,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       loading,
       isAdmin: profile?.role === 'admin' && profile.status === 'active',
+      blockedMessage,
+      clearBlocked: () => setBlockedMessage(''),
       loginOpen,
       openLogin: () => setLoginOpen(true),
       closeLogin: () => setLoginOpen(false),
       refreshProfile,
       signOut,
     }),
-    [session, profile, loading, loginOpen, refreshProfile, signOut]
+    [session, profile, loading, blockedMessage, loginOpen, refreshProfile, signOut]
   );
 
   return (
     <AuthContext.Provider value={value}>
+      {blockedMessage && (
+        <div className="auth-blocked" role="alert">
+          <span>{blockedMessage}</span>
+          <button type="button" onClick={() => setBlockedMessage('')}>知道了</button>
+        </div>
+      )}
       {children}
       <LoginPanel
         open={loginOpen}

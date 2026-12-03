@@ -11,6 +11,7 @@ import {
   Eye,
   Heart,
   RefreshCw,
+  ScrollText,
   ShieldCheck,
   Timer,
   Users,
@@ -19,6 +20,7 @@ import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   fetchAdminActivity,
+  fetchAdminAuditLogs,
   fetchAdminOverview,
   fetchAdminTopArticles,
   fetchAdminUsers,
@@ -26,10 +28,11 @@ import {
   setUserStatus,
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
-import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser } from '@/lib/cloud';
+import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
+import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser, AuditLogRow } from '@/lib/cloud';
 import type { AiUsagePayload } from '@/lib/ai-usage';
 
-type Tab = 'overview' | 'users' | 'content' | 'ai';
+type Tab = 'overview' | 'users' | 'content' | 'ai' | 'audit';
 
 const PURPOSE_LABELS: Record<string, string> = {
   pre_filter: '预筛（判断是否值得打分）',
@@ -85,6 +88,7 @@ export default function AdminPage() {
   const [top, setTop] = useState<AdminTopArticle[]>([]);
   const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [audit, setAudit] = useState<AuditLogRow[]>([]);
   const [days, setDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,17 +102,19 @@ export default function AdminPage() {
     setLoading(true);
     setError('');
     try {
-      const [nextOverview, nextTop, nextActivity, nextUsers] = await Promise.all([
+      const [nextOverview, nextTop, nextActivity, nextUsers, nextAudit] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminTopArticles(days, 12),
         fetchAdminActivity(24),
         fetchAdminUsers(),
+        fetchAdminAuditLogs(60),
       ]);
       if (!nextOverview) setError('读取管理数据失败，请确认当前账号仍有管理员权限。');
       setOverview(nextOverview);
       setTop(nextTop);
       setActivity(nextActivity);
       setUsers(nextUsers);
+      setAudit(nextAudit);
     } finally {
       setLoading(false);
     }
@@ -219,6 +225,9 @@ export default function AdminPage() {
               </button>
               <button type="button" className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
                 <Bot size={14} /> AI 运营
+              </button>
+              <button type="button" className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>
+                <ScrollText size={14} /> 审计
               </button>
             </div>
             <button
@@ -611,6 +620,62 @@ export default function AdminPage() {
                 </>
               )}
             </>
+          )}
+
+          {tab === 'audit' && (
+            <section className="admin-block">
+              <div className="admin-block-head">
+                <div><span className="rail-kicker">Audit trail</span><h2>登录与后台操作</h2></div>
+                <span className="admin-block-note">最近 {audit.length} 条 · 只读</span>
+              </div>
+              {audit.length === 0 ? (
+                <p className="account-empty-text">
+                  还没有审计记录。用户下次登录、或你调整角色 / 启停账号时，这里会出现对应条目。
+                </p>
+              ) : (
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>对象</th><th>说明</th></tr></thead>
+                    <tbody>
+                      {audit.map((row) => {
+                        const meta = describeAuditAction(row.action);
+                        const detail = [describeAuditDetail(row.action, row.detail), meta.hint].filter(Boolean).join(' · ');
+                        const actorRole = row.actor_role === 'admin'
+                          ? '管理员'
+                          : row.actor_role === 'member'
+                            ? '普通用户'
+                            : row.actor_id
+                              ? `已注销 ${row.actor_id.slice(0, 6)}…`
+                              : '匿名';
+                        return (
+                          <tr key={row.id}>
+                            <td>{formatTime(row.created_at)}</td>
+                            <td><span className={`audit-tone is-${meta.tone}`}>{meta.label}</span></td>
+                            <td>
+                              <strong>{row.actor_name || '—'}</strong>
+                              <small>{actorRole}</small>
+                            </td>
+                            <td>{describeAuditTarget(row.target_name, row.target_id)}</td>
+                            <td className="audit-detail">{detail}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="admin-permission-note">
+                <h3>这份记录谁能看、能改吗</h3>
+                <p>
+                  审计表对客户端完全关闭：RLS 开着但没有任何策略，写入只发生在数据库函数内部。
+                  管理员通过 admin_audit_logs() 读取，只能读，没有改和删的通道——日志能被编辑就不叫审计了。
+                </p>
+                <p>
+                  「登录」按 8 小时去重，避免每刷新一次页面就记一条；
+                  被停用账号的每次尝试会单独记为「停用期间尝试登录」，那是判断有人在硬试的信号。
+                </p>
+              </div>
+            </section>
           )}
         </>
       )}

@@ -1270,3 +1270,29 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   .agent-pick:last-child{border-bottom:0}
   .agent-steps>li{padding-left:34px}
 }
+
+/* ── 账号停用提示条 ──────────────────────────────────── */
+.auth-blocked{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 22px;background:var(--red-soft);border-top:3px solid var(--red);border-bottom:1px solid var(--line);font-size:13px;color:var(--ink)}
+.auth-blocked span{line-height:1.6}
+.auth-blocked button{flex:none;padding:4px 12px;border:1px solid var(--red);background:#fff;color:var(--red);font-size:12px;cursor:pointer}
+
+/* ── 账号 · 数据与注销 ───────────────────────────────── */
+.account-data{padding:18px 0}
+.account-data h3{font-family:var(--serif);font-size:16px;margin:0 0 6px;color:var(--ink)}
+.account-data p{margin:0 0 12px;font-size:13px;line-height:1.8;color:var(--ink-2)}
+.account-data .account-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.account-data-note{font-size:12px;color:var(--muted);line-height:1.7}
+.account-danger{margin-top:26px;padding:16px 18px;border:1px solid var(--line);border-left:3px solid var(--red);background:var(--red-soft)}
+.account-danger h3{font-family:var(--serif);font-size:15px;margin:0 0 8px;color:var(--red)}
+.account-danger p{margin:0 0 10px;font-size:12.5px;line-height:1.75;color:var(--ink-2)}
+.account-danger ul{margin:0 0 12px;padding-left:18px;font-size:12.5px;line-height:1.8;color:var(--ink-2)}
+.account-danger input[type="text"]{width:100%;max-width:260px;padding:7px 9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:13px;margin-bottom:10px}
+.account-danger .auth-submit{background:var(--red);border-color:var(--red);color:#fff}
+.account-danger .auth-submit:disabled{opacity:.4;cursor:not-allowed}
+
+/* ── 后台 · 审计 ─────────────────────────────────────── */
+.audit-tone{display:inline-block;font-size:10.5px;padding:1px 6px;border:1px solid var(--line);white-space:nowrap;color:var(--muted)}
+.audit-tone.is-navy{border-color:var(--navy);color:var(--navy)}
+.audit-tone.is-gold{border-color:var(--gold);color:#8a6a2f;background:var(--gold-soft)}
+.audit-tone.is-red{border-color:var(--red);color:var(--red)}
+.admin-table td.audit-detail{font-size:11.5px;color:var(--muted)}

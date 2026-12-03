@@ -123,6 +123,17 @@ npm run report -- monthly 2026 7
 
 执行后在后台 `/admin` → 「AI 运营」应能看到调用量、token 与失败明细。
 
+### 云库变更（另一套库，别混）
+
+登录、账号、点赞、审计在 **WorkBuddy 云库**，不在 Supabase。云库没有 CI 迁移通道，
+变更记录放在 `supabase/cloud-migrations/`，通过云服务的数据库工具逐条执行：
+
+| 文件 | 作用 | 不执行的后果 |
+|------|------|--------------|
+| `20261203_compliance_and_audit.sql` | 建 `audit_logs`、`is_active_user()`、`delete_my_account()`、`admin_audit_logs()`，写入策略补停用校验 | 后台「审计」页无数据；账号注销按钮报错；**「停用账号」只剥夺管理权限，被停用的人仍能点赞** |
+
+该文件是记录而非可整段执行的脚本——云库工具一次只接受一条语句。
+
 ---
 
 ## 🎨 前端页面

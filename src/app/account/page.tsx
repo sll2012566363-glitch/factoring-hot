@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, Clock3, Heart, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowUpRight, Clock3, Download, Heart, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { fetchMyLikes, fetchMyViews, updateMyProfile } from '@/lib/account';
+import { deleteMyAccount, fetchMyLikes, fetchMyViews, updateMyProfile } from '@/lib/account';
+import { buildAccountExport, exportFileName } from '@/lib/account-export';
 import type { ArticleLikeRow, ArticleViewRow } from '@/lib/cloud';
 
-type Tab = 'profile' | 'likes' | 'history';
+type Tab = 'profile' | 'likes' | 'history' | 'data';
 
 function formatTime(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -21,7 +22,7 @@ function formatTime(value: string): string {
 }
 
 export default function AccountPage() {
-  const { session, profile, loading, isAdmin, openLogin, refreshProfile } = useAuth();
+  const { session, profile, loading, isAdmin, openLogin, refreshProfile, signOut } = useAuth();
   const [tab, setTab] = useState<Tab>('profile');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
@@ -29,6 +30,10 @@ export default function AccountPage() {
   const [message, setMessage] = useState('');
   const [likes, setLikes] = useState<ArticleLikeRow[]>([]);
   const [views, setViews] = useState<ArticleViewRow[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [dataMessage, setDataMessage] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -53,6 +58,48 @@ export default function AccountPage() {
       setMessage('保存失败，请稍后再试');
     }
     setSaving(false);
+  }
+
+  /** 导出走浏览器本地生成，不经过服务端：数据本来就在你手里，没必要再上传一次。 */
+  async function downloadMyData() {
+    if (!session) return;
+    setExporting(true);
+    setDataMessage('');
+    try {
+      const [allLikes, allViews] = await Promise.all([
+        fetchMyLikes(session.user.id, 1000),
+        fetchMyViews(session.user.id, 1000),
+      ]);
+      const payload = buildAccountExport(profile, allLikes, allViews);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = exportFileName();
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setDataMessage(`已导出：账号资料、${payload.counts.likes} 条点赞、${payload.counts.views} 条阅读记录。`);
+    } catch {
+      setDataMessage('导出失败，请稍后再试。');
+    }
+    setExporting(false);
+  }
+
+  async function confirmDelete() {
+    if (deleteConfirm.trim() !== '注销') return;
+    setDeleting(true);
+    setDataMessage('');
+    const error = await deleteMyAccount();
+    setDeleting(false);
+    if (error) {
+      setDataMessage(error);
+      return;
+    }
+    await signOut();
+    setDeleteConfirm('');
+    setTab('profile');
   }
 
   const rail = (
@@ -104,6 +151,7 @@ export default function AccountPage() {
             <button type="button" className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>个人资料</button>
             <button type="button" className={tab === 'likes' ? 'active' : ''} onClick={() => setTab('likes')}>我的点赞 <span>{likes.length}</span></button>
             <button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>阅读记录 <span>{views.length}</span></button>
+            <button type="button" className={tab === 'data' ? 'active' : ''} onClick={() => setTab('data')}>数据与账号</button>
           </div>
 
           {tab === 'profile' && (
@@ -155,6 +203,60 @@ export default function AccountPage() {
                   <ArrowUpRight size={15} />
                 </Link>
               ))}
+            </section>
+          )}
+
+          {tab === 'data' && (
+            <section className="account-data">
+              <h3>导出我的数据</h3>
+              <p>
+                下载一个 JSON 文件，内含你的账号资料、全部点赞与阅读记录。
+                文件在你的浏览器里生成，不经过服务器，也不会发给任何第三方。
+              </p>
+              <div className="account-actions">
+                <button type="button" className="auth-submit" onClick={downloadMyData} disabled={exporting}>
+                  <Download size={14} /> {exporting ? '正在打包…' : '下载 JSON'}
+                </button>
+                <span className="account-data-note">
+                  当前可见：点赞 {likes.length} 条 · 阅读 {views.length} 条（导出会取全量上限 1000 条）
+                </span>
+              </div>
+
+              {dataMessage && <p className="auth-info">{dataMessage}</p>}
+
+              <div className="account-danger">
+                <h3><Trash2 size={14} /> 注销账号</h3>
+                <p>注销是立即生效且不可撤销的。执行后会删除：</p>
+                <ul>
+                  <li>你的账号资料（名称、机构、联系方式）</li>
+                  <li>你的全部点赞记录</li>
+                  <li>你的全部阅读记录</li>
+                </ul>
+                <p>
+                  站点会保留一条不含内容的注销记录用于安全审计。
+                  同一个登录方式再次登录，会被当作新账号（普通用户）重新建档，但原有数据无法找回。
+                </p>
+                <p>
+                  若你是唯一的管理员，请先把管理权限交给其他人再注销——系统会拦住这一步。
+                </p>
+                <input
+                  type="text"
+                  value={deleteConfirm}
+                  onChange={(event) => setDeleteConfirm(event.target.value)}
+                  placeholder="输入「注销」以确认"
+                  aria-label="输入注销以确认"
+                />
+                <div className="account-actions">
+                  <button
+                    type="button"
+                    className="auth-submit"
+                    onClick={confirmDelete}
+                    disabled={deleting || deleteConfirm.trim() !== '注销'}
+                  >
+                    {deleting ? '正在删除…' : '永久删除我的账号'}
+                  </button>
+                </div>
+              </div>
             </section>
           )}
         </>

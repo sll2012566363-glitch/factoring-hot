@@ -1,0 +1,56 @@
+/**
+ * 审计记录的展示口径。
+ *
+ * 审计表里只存动作代码（`admin_set_role` 这种），展示层负责翻译成人话；
+ * 翻译放在纯函数里，是为了后台与服务端导出能共用同一套说法，不会一处叫「启停账号」
+ * 一处叫「用户状态变更」。
+ */
+
+export type AuditTone = 'navy' | 'gold' | 'red' | 'muted';
+
+export type AuditActionMeta = { label: string; tone: AuditTone; hint: string };
+
+const ACTIONS: Record<string, AuditActionMeta> = {
+  signup: { label: '首次登录建号', tone: 'navy', hint: '首位登录者自动成为管理员' },
+  login: { label: '登录', tone: 'muted', hint: '同一账号 8 小时内只记一次' },
+  login_blocked: { label: '停用期间尝试登录', tone: 'red', hint: '账号已被停用，写入会被拒绝' },
+  admin_set_role: { label: '调整角色', tone: 'gold', hint: '管理员操作' },
+  admin_set_status: { label: '启停账号', tone: 'gold', hint: '管理员操作' },
+  account_delete: { label: '注销账号', tone: 'red', hint: '用户本人发起，个人数据已删除' },
+};
+
+/** 未知动作原样显示，不要吞成「未知」——审计里出现新动作时必须看得见。 */
+export function describeAuditAction(action: string): AuditActionMeta {
+  return ACTIONS[action] ?? { label: action || '未知动作', tone: 'muted', hint: '' };
+}
+
+function readString(source: Record<string, unknown> | null, key: string): string {
+  const value = source?.[key];
+  return typeof value === 'string' && value ? value : '';
+}
+
+const ROLE_LABELS: Record<string, string> = { admin: '管理员', member: '普通用户' };
+const STATUS_LABELS: Record<string, string> = { active: '正常', disabled: '已停用' };
+
+/** 把 detail 里的原始值翻成中文；没有可展示内容时返回空串（调用方据此隐藏那一列）。 */
+export function describeAuditDetail(action: string, detail: Record<string, unknown> | null): string {
+  if (!detail) return '';
+
+  const role = readString(detail, 'role');
+  const status = readString(detail, 'status');
+
+  if (action === 'admin_set_role' && role) return `新角色：${ROLE_LABELS[role] ?? role}`;
+  if (action === 'admin_set_status' && status) return `新状态：${STATUS_LABELS[status] ?? status}`;
+  if (action === 'signup' && role) return `初始角色：${ROLE_LABELS[role] ?? role}`;
+  if (action === 'login_blocked' && status) return `账号状态：${STATUS_LABELS[status] ?? status}`;
+  if (action === 'account_delete' && role) return `注销前角色：${ROLE_LABELS[role] ?? role}`;
+
+  return '';
+}
+
+/** 审计对象那一列：注销后 profiles 已经删了，只能退回显示 id 片段。 */
+export function describeAuditTarget(name: string | null, id: string | null): string {
+  if (name) return name;
+  if (!id) return '—';
+  return `已注销账号 ${id.slice(0, 6)}…`;
+}
