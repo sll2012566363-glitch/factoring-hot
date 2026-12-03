@@ -6,6 +6,8 @@
  * 一处叫「用户状态变更」。
  */
 
+import { describeFeedbackStatus } from './feedback';
+
 export type AuditTone = 'navy' | 'gold' | 'red' | 'muted';
 
 export type AuditActionMeta = { label: string; tone: AuditTone; hint: string };
@@ -17,7 +19,9 @@ const ACTIONS: Record<string, AuditActionMeta> = {
   admin_set_role: { label: '调整角色', tone: 'gold', hint: '管理员操作' },
   admin_set_status: { label: '启停账号', tone: 'gold', hint: '管理员操作' },
   admin_set_ai_control: { label: 'AI 开关', tone: 'gold', hint: '管理员操作，下一轮管线生效' },
+  admin_set_feedback_status: { label: '处理反馈', tone: 'gold', hint: '管理员操作，记下改前改后与备注' },
   account_delete: { label: '注销账号', tone: 'red', hint: '用户本人发起，个人数据已删除' },
+  recovery_claim_admin: { label: '孤儿状态自领管理员', tone: 'red', hint: '站点已无在职管理员时的自助恢复' },
 };
 
 /** 未知动作原样显示，不要吞成「未知」——审计里出现新动作时必须看得见。 */
@@ -48,13 +52,24 @@ export function describeAuditDetail(action: string, detail: Record<string, unkno
   if (action === 'admin_set_ai_control' && typeof detail.enabled === 'boolean') {
     return detail.enabled ? '已开启' : '已关闭';
   }
+  if (action === 'admin_set_feedback_status') {
+    const from = readString(detail, 'from');
+    const to = readString(detail, 'to');
+    const note = readString(detail, 'note');
+    if (!from || !to) return '';
+    const move = `${describeFeedbackStatus(from).label} → ${describeFeedbackStatus(to).label}`;
+    // 备注是管理员自己写的原话，原样带出，不做长度裁剪（审计要能还原当时怎么判的）
+    return note ? `${move} · 备注：${note}` : move;
+  }
 
   return '';
 }
 
 /** 审计对象那一列：注销后 profiles 已经删了，只能退回显示 id 片段。 */
-export function describeAuditTarget(name: string | null, id: string | null): string {
+export function describeAuditTarget(name: string | null, id: string | null, action?: string): string {
   if (name) return name;
   if (!id) return '—';
+  // 反馈的 target_id 是 feedback.id，不是用户 id——不区分会显示成「已注销账号 5…」
+  if (action === 'admin_set_feedback_status') return `反馈 #${id}`;
   return `已注销账号 ${id.slice(0, 6)}…`;
 }

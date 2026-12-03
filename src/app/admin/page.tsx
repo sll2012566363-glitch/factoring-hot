@@ -10,6 +10,7 @@ import {
   Coins,
   Eye,
   Heart,
+  MessageSquare,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -21,21 +22,34 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import {
   fetchAdminActivity,
   fetchAdminAuditLogs,
+  fetchAdminFeedbacks,
   fetchAdminOverview,
   fetchAdminTopArticles,
   fetchAdminUsers,
   fetchAiControlRows,
+  claimAdminWhenOrphaned,
   setAiControl,
+  setFeedbackStatus,
   setUserRole,
   setUserStatus,
   type AiControlRow,
+  type FeedbackRow,
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
 import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
+import {
+  countByStatus,
+  describeFeedbackStatus,
+  describeWaiting,
+  pagePath,
+  shortCategory,
+  sortForReview,
+} from '@/lib/feedback';
 import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser, AuditLogRow } from '@/lib/cloud';
 import type { AiUsagePayload } from '@/lib/ai-usage';
 
-type Tab = 'overview' | 'users' | 'content' | 'ai' | 'audit';
+type Tab = 'overview' | 'users' | 'content' | 'ai' | 'feedback' | 'audit';
+type FeedbackFilter = 'all' | 'open' | 'handled' | 'ignored';
 
 const PURPOSE_LABELS: Record<string, string> = {
   pre_filter: '预筛（判断是否值得打分）',
@@ -85,7 +99,7 @@ function maskPhone(value: string): string {
 }
 
 export default function AdminPage() {
-  const { session, profile, loading: authLoading, isAdmin, openLogin, accessToken } = useAuth();
+  const { session, profile, loading: authLoading, isAdmin, openLogin, accessToken, refreshProfile } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [top, setTop] = useState<AdminTopArticle[]>([]);
@@ -102,18 +116,27 @@ export default function AdminPage() {
   const [aiControls, setAiControls] = useState<AiControlRow[]>([]);
   const [controlMessage, setControlMessage] = useState('');
   const [controlBusy, setControlBusy] = useState('');
+  const [feedbacks, setFeedbacks] = useState<FeedbackRow[]>([]);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackFilter, setFeedbackFilter] = useState<FeedbackFilter>('all');
+  const [feedbackBusy, setFeedbackBusy] = useState<number | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [noteDraft, setNoteDraft] = useState<Record<number, string>>({});
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState('');
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
     setError('');
     try {
-      const [nextOverview, nextTop, nextActivity, nextUsers, nextAudit] = await Promise.all([
+      const [nextOverview, nextTop, nextActivity, nextUsers, nextAudit, nextFeedbacks] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminTopArticles(days, 12),
         fetchAdminActivity(24),
         fetchAdminUsers(),
         fetchAdminAuditLogs(60),
+        fetchAdminFeedbacks(120),
       ]);
       if (!nextOverview) setError('读取管理数据失败，请确认当前账号仍有管理员权限。');
       setOverview(nextOverview);
@@ -121,6 +144,9 @@ export default function AdminPage() {
       setActivity(nextActivity);
       setUsers(nextUsers);
       setAudit(nextAudit);
+      // 反馈跟着首屏一起拉：Tab 上的待处理角标要在一进后台就能看见，
+      // 不能等管理员正好点到那一页才出现——那样角标等于没有。
+      setFeedbacks(sortForReview(nextFeedbacks));
     } finally {
       setLoading(false);
     }
@@ -152,6 +178,38 @@ export default function AdminPage() {
     // 只在切到 AI 页时取数：这块要扫几千行记账，不值得每次进后台都跑。
     if (tab === 'ai') void loadAiUsage();
   }, [tab, loadAiUsage]);
+
+  const loadFeedbacks = useCallback(async () => {
+    if (!isAdmin) return;
+    setFeedbackLoading(true);
+    setFeedbackMessage('');
+    // 一次拉全量再由前端筛：反馈总量很小，来回切筛选不该每次都打一遍数据库。
+    setFeedbacks(sortForReview(await fetchAdminFeedbacks(120)));
+    setFeedbackLoading(false);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (tab === 'feedback') void loadFeedbacks();
+  }, [tab, loadFeedbacks]);
+
+  async function markFeedback(row: FeedbackRow, status: 'open' | 'handled' | 'ignored') {
+    setFeedbackMessage('');
+    setFeedbackBusy(row.id);
+    const error = await setFeedbackStatus(row.id, status, noteDraft[row.id]);
+    setFeedbackBusy(null);
+    if (error) {
+      setFeedbackMessage(error);
+      return;
+    }
+    const verb = status === 'open' ? '重新打开' : status === 'handled' ? '标记为已处理' : '标记为不处理';
+    setFeedbackMessage(`#${row.id}「${shortCategory(row.category)}」已${verb}`);
+    setNoteDraft((draft) => {
+      const next = { ...draft };
+      delete next[row.id];
+      return next;
+    });
+    await loadFeedbacks();
+  }
 
   async function changeRole(user: AdminUser, role: 'member' | 'admin') {
     setActionMessage('');
@@ -190,6 +248,25 @@ export default function AdminPage() {
     setActionMessage(`已${next === 'active' ? '启用' : '停用'} ${user.display_name || '该用户'}`);
     await refresh();
   }
+
+  async function tryRecovery() {
+    setRecoveryBusy(true);
+    setRecoveryMessage('');
+    const error = await claimAdminWhenOrphaned();
+    if (error) {
+      setRecoveryBusy(false);
+      setRecoveryMessage(error);
+      return;
+    }
+    setRecoveryMessage('已把当前账号设为管理员，正在重新加载权限…');
+    await refreshProfile();
+    setRecoveryBusy(false);
+  }
+
+  const feedbackCounts = countByStatus(feedbacks);
+  const openFeedback = feedbackCounts.open;
+  const visibleFeedbacks =
+    feedbackFilter === 'all' ? feedbacks : feedbacks.filter((row) => (row.status || 'open') === feedbackFilter);
 
   const rail = (
     <>
@@ -234,6 +311,19 @@ export default function AdminPage() {
           <h2>当前账号没有管理员权限</h2>
           <p>{profile?.display_name || session.user.name || '当前用户'} 是普通用户。如需管理权限，请联系站点负责人调整。</p>
           <Link href="/account" className="auth-submit">返回我的主页</Link>
+
+          <div className="admin-recovery">
+            <h3>站点已经没有人能进后台？</h3>
+            <p>
+              如果原来那位管理员账号丢了、或者被误停用，这里可以把<strong>当前登录的这个账号</strong>直接补成管理员。
+              只有当站点上一个在职管理员都不剩时才会生效；只要还有管理员，这个按钮点了也不会改变任何东西，
+              所以平时不必担心被人抢权限。
+            </p>
+            <button type="button" className="admin-mini" onClick={() => void tryRecovery()} disabled={recoveryBusy}>
+              {recoveryBusy ? '检查中…' : '检查并恢复管理员权限'}
+            </button>
+            {recoveryMessage && <p className="admin-recovery-msg">{recoveryMessage}</p>}
+          </div>
         </div>
       ) : (
         <>
@@ -251,6 +341,10 @@ export default function AdminPage() {
               <button type="button" className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
                 <Bot size={14} /> AI 运营
               </button>
+              <button type="button" className={tab === 'feedback' ? 'active' : ''} onClick={() => setTab('feedback')}>
+                <MessageSquare size={14} /> 反馈
+                {openFeedback > 0 && <em className="admin-tab-dot">{openFeedback}</em>}
+              </button>
               <button type="button" className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>
                 <ScrollText size={14} /> 审计
               </button>
@@ -258,10 +352,15 @@ export default function AdminPage() {
             <button
               type="button"
               className="admin-refresh"
-              onClick={() => { void refresh(); if (tab === 'ai') void loadAiUsage(); }}
-              disabled={loading || aiLoading}
+              onClick={() => {
+                void refresh();
+                if (tab === 'ai') void loadAiUsage();
+                if (tab === 'feedback') void loadFeedbacks();
+              }}
+              disabled={loading || aiLoading || feedbackLoading}
             >
-              <RefreshCw size={14} className={loading || aiLoading ? 'spin' : ''} /> {loading || aiLoading ? '刷新中' : '刷新数据'}
+              <RefreshCw size={14} className={loading || aiLoading || feedbackLoading ? 'spin' : ''} />{' '}
+              {loading || aiLoading || feedbackLoading ? '刷新中' : '刷新数据'}
             </button>
           </div>
 
@@ -708,6 +807,146 @@ export default function AdminPage() {
             </>
           )}
 
+          {tab === 'feedback' && (
+            <section className="admin-block">
+              <div className="admin-block-head">
+                <div><span className="rail-kicker">Reader feedback</span><h2>用户反馈</h2></div>
+                <span className="admin-block-note">
+                  {feedbackLoading
+                    ? '读取中…'
+                    : `待处理 ${feedbackCounts.open} · 已处理 ${feedbackCounts.handled} · 不处理 ${feedbackCounts.ignored}`}
+                </span>
+              </div>
+
+              <p className="feedback-intro">
+                反馈是访客在站内直接提交的，不需要登录，所以没有署名，只有他自己愿意留的联系方式。
+                「未分类 / 内容很奇怪」这类多为随手一写，处理时以采纳与否为准，不必逐条回复。
+              </p>
+
+              <div className="admin-range feedback-filter">
+                {([
+                  ['all', `全部 ${feedbackCounts.total}`],
+                  ['open', `待处理 ${feedbackCounts.open}`],
+                  ['handled', `已处理 ${feedbackCounts.handled}`],
+                  ['ignored', `不处理 ${feedbackCounts.ignored}`],
+                ] as Array<[FeedbackFilter, string]>).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={feedbackFilter === value ? 'active' : ''}
+                    onClick={() => setFeedbackFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {feedbackMessage && <p className="auth-info">{feedbackMessage}</p>}
+
+              {visibleFeedbacks.length === 0 ? (
+                <p className="account-empty-text">
+                  {feedbackCounts.total === 0
+                    ? '还没有人提交反馈。站内右下角的「反馈」入口提交后会出现在这里。'
+                    : '这个筛选下没有条目，换个状态看看。'}
+                </p>
+              ) : (
+                <div className="admin-table-wrap">
+                  <table className="admin-table feedback-table">
+                    <thead>
+                      <tr>
+                        <th>提交时间</th>
+                        <th>分类</th>
+                        <th>内容</th>
+                        <th>来源页</th>
+                        <th>状态</th>
+                        <th>处理</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleFeedbacks.map((row) => {
+                        const meta = describeFeedbackStatus(row.status);
+                        return (
+                          <tr key={row.id}>
+                            <td>
+                              <strong>{formatTime(row.created_at)}</strong>
+                              <small>{describeWaiting(row.status, row.created_at)}</small>
+                            </td>
+                            <td><span className="feedback-cat">{shortCategory(row.category)}</span></td>
+                            <td className="feedback-content">
+                              <span>{row.content}</span>
+                              {row.contact && <small>联系方式：{row.contact}</small>}
+                              {row.admin_note && <small className="feedback-note">备注：{row.admin_note}</small>}
+                            </td>
+                            <td className="feedback-source">{pagePath(row.page_url)}</td>
+                            <td>
+                              <span className={`audit-tone is-${meta.tone}`}>{meta.label}</span>
+                              {row.handled_at && <small>{formatTime(row.handled_at)}</small>}
+                            </td>
+                            <td className="feedback-actions">
+                              <input
+                                type="text"
+                                className="feedback-note-input"
+                                placeholder="备注（可选）"
+                                value={noteDraft[row.id] ?? row.admin_note ?? ''}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setNoteDraft((draft) => ({ ...draft, [row.id]: value }));
+                                }}
+                              />
+                              <div>
+                                {row.status !== 'open' ? (
+                                  <button
+                                    type="button"
+                                    className="admin-mini"
+                                    disabled={feedbackBusy === row.id}
+                                    onClick={() => void markFeedback(row, 'open')}
+                                  >
+                                    重新打开
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="admin-mini"
+                                      disabled={feedbackBusy === row.id}
+                                      onClick={() => void markFeedback(row, 'handled')}
+                                    >
+                                      已处理
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="admin-mini is-danger"
+                                      disabled={feedbackBusy === row.id}
+                                      onClick={() => void markFeedback(row, 'ignored')}
+                                    >
+                                      不处理
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="admin-permission-note">
+                <h3>这条链路谁能看</h3>
+                <p>
+                  反馈表没有对客户端开放任何读取策略：游客能提交，但谁都读不回来（包括提交者自己）。
+                  后台通过 admin_feedbacks() 读取，函数体内用 is_admin() 把门，非管理员拿到的是 forbidden。
+                </p>
+                <p>
+                  每次改状态都会写一条审计（admin_set_feedback_status），记下改前、改后和备注。
+                  备注可以为空；填了就会一直显示在内容下方，下次再改状态时输入框里带出原备注。
+                </p>
+              </div>
+            </section>
+          )}
+
           {tab === 'audit' && (
             <section className="admin-block">
               <div className="admin-block-head">
@@ -741,7 +980,7 @@ export default function AdminPage() {
                               <strong>{row.actor_name || '—'}</strong>
                               <small>{actorRole}</small>
                             </td>
-                            <td>{describeAuditTarget(row.target_name, row.target_id)}</td>
+                            <td>{describeAuditTarget(row.target_name, row.target_id, row.action)}</td>
                             <td className="audit-detail">{detail}</td>
                           </tr>
                         );

@@ -68,3 +68,33 @@ describe('describeAuditTarget', () => {
     assert.equal(describeAuditTarget(null, null), '—');
   });
 });
+
+describe('describeAuditDetail · 处理反馈', () => {
+  it('把改前改后翻成中文', () => {
+    assert.equal(describeAuditDetail('admin_set_feedback_status', { from: 'open', to: 'handled' }), '待处理 → 已处理');
+  });
+
+  it('带备注时附在后面，原样不裁剪', () => {
+    const text = describeAuditDetail('admin_set_feedback_status', {
+      from: 'open',
+      to: 'ignored',
+      note: '这条是重复提交',
+    });
+    assert.equal(text, '待处理 → 不处理 · 备注：这条是重复提交');
+  });
+
+  it('缺 from/to 时返回空串，不显示半句话', () => {
+    assert.equal(describeAuditDetail('admin_set_feedback_status', { note: '只有备注' }), '');
+  });
+});
+
+describe('describeAuditTarget · 处理反馈', () => {
+  it('反馈的 target_id 是反馈编号，不能显示成「已注销账号」', () => {
+    const text = describeAuditTarget(null, '5', 'admin_set_feedback_status');
+    assert.equal(text, '反馈 #5');
+  });
+
+  it('不传 action 时保持老行为（向后兼容）', () => {
+    assert.ok(describeAuditTarget(null, 'EchhGXFadSANiCSaVim2wQ').includes('已注销'));
+  });
+});

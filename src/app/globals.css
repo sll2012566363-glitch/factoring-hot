@@ -1296,3 +1296,29 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .audit-tone.is-gold{border-color:var(--gold);color:#8a6a2f;background:var(--gold-soft)}
 .audit-tone.is-red{border-color:var(--red);color:var(--red)}
 .admin-table td.audit-detail{font-size:11.5px;color:var(--muted)}
+
+/* ── 后台 · 用户反馈 ─────────────────────────────────── */
+.admin-tabs button em.admin-tab-dot{font-style:normal;margin-left:5px;min-width:16px;height:16px;line-height:15px;padding:0 4px;
+  display:inline-block;text-align:center;font-size:10px;background:var(--red);color:#fff;border-radius:0}
+.feedback-intro{margin:0 0 14px;font-size:12.5px;line-height:1.8;color:var(--muted)}
+.feedback-filter{margin-bottom:14px}
+.feedback-table td{vertical-align:top}
+.feedback-cat{display:inline-block;font-size:11px;padding:1px 6px;border:1px solid var(--line);color:var(--navy);white-space:nowrap}
+.feedback-table td.feedback-content{max-width:380px}
+.feedback-table td.feedback-content span{display:block;font-size:12.5px;line-height:1.7;color:var(--ink);
+  white-space:pre-wrap;word-break:break-word}
+.feedback-table td.feedback-content small{font-size:11px;color:var(--muted);margin-top:3px}
+.feedback-table td.feedback-content small.feedback-note{color:#8a6a2f}
+.feedback-table td.feedback-source{font-size:11.5px;color:var(--muted);white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.feedback-table td.feedback-actions{white-space:nowrap}
+.feedback-table td.feedback-actions>div{display:flex;gap:6px;margin-top:6px}
+.feedback-note-input{width:130px;padding:3px 6px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:11.5px}
+
+/* ── 后台 · 唯一管理员恢复 ───────────────────────────── */
+.admin-recovery{margin-top:26px;padding:16px 18px;text-align:left;border:1px solid var(--line);border-left:3px solid var(--gold);background:var(--gold-soft)}
+.admin-recovery h3{font-family:var(--serif);font-size:15px;margin:0 0 8px;color:var(--ink)}
+.admin-recovery p{margin:0 0 12px;font-size:12.5px;line-height:1.8;color:var(--ink-2)}
+.admin-recovery p strong{color:var(--ink)}
+.admin-recovery .admin-mini{border-color:var(--gold);color:#8a6a2f;background:#fff}
+.admin-recovery .admin-mini:disabled{opacity:.45;cursor:not-allowed}
+.admin-recovery-msg{margin:10px 0 0!important;font-size:12.5px;color:var(--navy)}

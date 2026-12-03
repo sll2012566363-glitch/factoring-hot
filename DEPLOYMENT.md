@@ -131,8 +131,22 @@ npm run report -- monthly 2026 7
 | 文件 | 作用 | 不执行的后果 |
 |------|------|--------------|
 | `20261203_compliance_and_audit.sql` | 建 `audit_logs`、`is_active_user()`、`delete_my_account()`、`admin_audit_logs()`、`ai_controls` 与 `admin_set_ai_control()`，写入策略补停用校验 | 后台「审计」与「AI 开关」无数据；账号注销按钮报错；**「停用账号」只剥夺管理权限，被停用的人仍能点赞** |
+| `20261204_feedback.sql` | `feedback` 补 `status` / `handled_at` / `admin_note` 三列，建 `admin_feedbacks()` 与 `admin_set_feedback_status()` | 后台「反馈」Tab 空表且改不了状态（函数不存在会直接报错） |
+| `20261204_admin_recovery.sql` | 建 `claim_admin_when_orphaned()`：只有在职管理员为 0 时才允许当前登录账号自领管理员 | 锁死后台的恢复按钮点了报「函数不存在」，只能用下面的 SQL 手工救 |
 
 该文件是记录而非可整段执行的脚本——云库工具一次只接受一条语句。
+
+### 如果后台进不去了
+
+三道门禁（不能降级自己 / 不能停用自己 / 不能动最后一个管理员）已经在库里挡掉了手滑。
+真出事的场景只剩「管理员账号本身登不进来」。两条恢复路径，按严重程度用：
+
+1. **还能用另一个账号登录**：用那个账号打开 `/admin`，页面上有「检查并恢复管理员权限」，
+   点在当前登录的账号上即可。只有在职管理员为 0 时才会生效，有管理员时点了也不改变任何东西。
+2. **谁都登不进去**：在云服务的数据库工具里直接执行（`<user_id>` 从 `profiles` 里查）：
+   ```sql
+   UPDATE public.profiles SET role = 'admin', status = 'active' WHERE user_id = '<user_id>';
+   ```
 
 ### AI 调用开关放在云库的理由
 

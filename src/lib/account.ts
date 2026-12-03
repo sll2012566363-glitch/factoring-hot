@@ -1,3 +1,4 @@
+import { describeAdminError } from '@/lib/admin-errors';
 import { cloud } from '@/lib/cloud';
 import type {
   AdminActivity,
@@ -167,7 +168,7 @@ export async function setUserRole(userId: string, role: UserRole): Promise<strin
     p_user_id: userId,
     p_role: role,
   });
-  return error ? error.message : null;
+  return error ? describeAdminError(error.message) : null;
 }
 
 export async function setUserStatus(userId: string, status: UserStatus): Promise<string | null> {
@@ -175,7 +176,7 @@ export async function setUserStatus(userId: string, status: UserStatus): Promise
     p_user_id: userId,
     p_status: status,
   });
-  return error ? error.message : null;
+  return error ? describeAdminError(error.message) : null;
 }
 
 /** 审计日志：函数内部校验 is_admin()，非管理员会直接拿到 forbidden。 */
@@ -188,17 +189,14 @@ export async function fetchAdminAuditLogs(limit = 60): Promise<AuditLogRow[]> {
   return (data as AuditLogRow[]) || [];
 }
 
-const DELETE_ACCOUNT_ERRORS: Record<string, string> = {
-  'not authenticated': '登录状态已失效，请重新登录后再试',
-  cannot_delete_last_admin: '当前账号是唯一管理员，不能注销。请先把管理权限交给其他人。',
-};/**
+/**
  * 注销账号：删除本人资料、点赞与阅读记录（数据库里是一个 SECURITY DEFINER 函数，
  * 只能删自己的，且会挡住「最后一个管理员」）。
  */
 export async function deleteMyAccount(): Promise<string | null> {
   const { error } = await cloud.database.rpc('delete_my_account');
   if (!error) return null;
-  return DELETE_ACCOUNT_ERRORS[error.message] || `注销失败：${error.message}`;
+  return describeAdminError(error.message);
 }
 
 // ── AI 调用开关（存在云库，管线在 GitHub Actions 里直接读） ──
@@ -227,6 +225,56 @@ export async function setAiControl(purpose: string, enabled: boolean): Promise<s
     p_enabled: enabled,
   });
   if (!error) return null;
-  if (error.message === 'forbidden') return '当前账号没有管理员权限';
-  return `保存失败：${error.message}`;
+  return describeAdminError(error.message);
+}
+
+// ── 用户反馈（后台处理入口） ──
+// feedback 表本身没有 SELECT 策略，客户端读不到；读取走 admin_feedbacks()，
+// 里面用 is_admin() 把门，非管理员得到 forbidden。
+
+export type FeedbackRow = {
+  id: number;
+  created_at: string;
+  category: string;
+  content: string;
+  page_url: string | null;
+  contact: string | null;
+  status: string;
+  handled_at: string | null;
+  admin_note: string | null;
+};
+
+export async function fetchAdminFeedbacks(limit = 60, status?: string): Promise<FeedbackRow[]> {
+  const { data, error } = await cloud.database.rpc('admin_feedbacks', {
+    p_limit: limit,
+    p_status: status ?? null,
+  });
+  if (error) {
+    console.error('admin_feedbacks failed:', error);
+    return [];
+  }
+  return (data as FeedbackRow[]) || [];
+}
+
+export async function setFeedbackStatus(
+  id: number,
+  status: 'open' | 'handled' | 'ignored',
+  note?: string
+): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_set_feedback_status', {
+    p_id: id,
+    p_status: status,
+    p_note: note ?? null,
+  });
+  if (!error) return null;
+  return describeAdminError(error.message);
+}
+
+// ── 唯一管理员的恢复通道 ──
+// 只有「一个在职管理员都没有」时才放行；还有管理员时一律拒绝（admin_exists）。
+// 所以它平时是个死门，只在真锁死的那天开门。
+
+export async function claimAdminWhenOrphaned(): Promise<string | null> {
+  const { error } = await cloud.database.rpc('claim_admin_when_orphaned');
+  return error ? describeAdminError(error.message) : null;
 }
