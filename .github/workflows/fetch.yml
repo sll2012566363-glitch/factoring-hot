@@ -2,8 +2,11 @@ name: Pipeline (fetch → pre-filter → enrich → score → cluster)
 
 on:
   schedule:
-    # 整点触发实测被 GitHub 调度器丢弃（23 次/天跌到 3 次），挪到 :13 避开高负载窗口
-    - cron: '13 * * * *'
+    # 原来配的是每小时一次，实际被 GitHub 调度器压到每天 1~2 次（见
+    # fast-fetch.yml 顶部实测记录），既然兑现不了就别占着 concurrency 组。
+    # 现在的分工：实时轮次（fast-fetch 的环形任务）负责增量与每小时聚类，
+    # 这里只做每天一次的深度补全——把此前抓不全的正文一次补齐。
+    - cron: '0 18 * * *'   # 18:00 UTC = 次日 02:00 北京时间，访问低谷
   workflow_dispatch:  # Allow manual trigger
 
 concurrency:

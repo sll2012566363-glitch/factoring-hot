@@ -33,6 +33,20 @@ interface RunRecord {
 /** 本轮被后台关掉、因而没调模型的用途。和 degraded 分开记：一个是故障，一个是主动刹车。 */
 let aiDisabled: SwitchablePurpose[] = [];
 
+/**
+ * 取命令行参数值，`--flag=value` 与 `--flag value` 两种写法都认。
+ * 早期脚本只用 includes() 判断布尔开关，加参数的选项必须走这里，
+ * 否则 `--interval 600` 里的 600 会被当成一个独立标志。
+ */
+function argValue(flag: string): string | undefined {
+  const withEq = process.argv.find(arg => arg.startsWith(`${flag}=`));
+  if (withEq) return withEq.slice(flag.length + 1);
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 /** Persist metrics; monitoring failures must not look like successful runs. */
 async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk: boolean) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;
@@ -114,6 +128,49 @@ function runStep(name: string, script: string): Promise<RunRecord> {
   });
 }
 
+/**
+ * 跑一轮实时更新（抓取 → 预筛 → 正文 → 评分 → 状态校准），可选补一次事件聚类。
+ *
+ * 抽成函数是为了能被 --loop 反复调用：GitHub 的 schedule 实测延迟近 10 小时，
+ * 10 分钟一次的 cron 在延迟下会被合并成每天一次（详见 fast-fetch.yml 注释）。
+ * 与其和调度器较劲，不如一次触发自己连着跑多轮——触发频率和更新频率解耦。
+ */
+async function runRealtimeRound(includeCluster: boolean): Promise<{ ok: boolean; records: RunRecord[] }> {
+  console.log('⚡ 实时更新模式（抓取 → 预筛 → 正文 → 评分 → 状态校准）...\n');
+  // 第三个字段 blocking：核心链路（抓取/预筛/正文）失败即终止；
+  // 评分/校准/聚类依赖前序产物，本身失败不代表数据没进来，降级继续跑，
+  // 只把整体结果标记为失败以保持可见性。
+  const baseSteps: Array<[string, string, boolean]> = [
+    ['抓取文章', 'src/scripts/fetch-sources.ts', true],
+    ['预筛过滤', 'src/scripts/pre-filter.ts', true],
+    ['充实正文', 'src/scripts/enrich-articles.ts', true],
+    ['LLM评分', 'src/scripts/llm-score.ts', false],
+    ['状态校准', 'src/scripts/reconcile-selection.ts', false],
+  ];
+  // 全量管线里的第 6 步。实时轮次默认不跑（聚类吃的是当期全部候选，
+  // 每 10 分钟重算一次没有意义），由 --cluster-every 按小时级触发。
+  if (includeCluster) baseSteps.push(['事件聚类', 'src/scripts/cluster-events.ts', false]);
+
+  const total = baseSteps.length;
+  const records: RunRecord[] = [];
+  let ok = true;
+  for (let index = 0; index < total; index++) {
+    const [label, script, blocking] = baseSteps[index];
+    const record = await runStep(`${index + 1}/${total} ${label}`, script);
+    records.push(record);
+    // degraded 不算失败：数据已经进来了，只是模型没参与评分。
+    if (record.exit === 'failed' || record.exit === 'timeout') {
+      ok = false;
+      if (blocking) break;
+    }
+  }
+  await recordRun('realtime', 'realtime', records, ok);
+  if (records.some(r => r.exit === 'degraded')) {
+    console.warn('\n⚠️  本轮有步骤降级完成（模型未参与），已记入 pipeline_runs.metrics.degraded');
+  }
+  return { ok, records };
+}
+
 async function main() {
   const startTime = Date.now();
   const args = process.argv.slice(2);
@@ -142,36 +199,59 @@ async function main() {
   }
 
   if (realtime) {
-    console.log('⚡ 实时更新模式（抓取 → 预筛 → 正文 → 评分 → 状态校准）...\n');
-    // 第三个字段 blocking：核心链路（抓取/预筛/正文）失败即终止；
-    // 评分/校准/聚类依赖前序产物，本身失败不代表数据没进来，降级继续跑，
-    // 只把整体结果标记为失败以保持可见性。
-    const steps = [
-      ['1/5 抓取文章', 'src/scripts/fetch-sources.ts', true],
-      ['2/5 预筛过滤', 'src/scripts/pre-filter.ts', true],
-      ['3/5 充实正文', 'src/scripts/enrich-articles.ts', true],
-      ['4/5 LLM评分', 'src/scripts/llm-score.ts', false],
-      ['5/5 状态校准', 'src/scripts/reconcile-selection.ts', false],
-    ] as const;
-    const records: RunRecord[] = [];
-    let realtimeOk = true;
-    for (const [name, script, blocking] of steps) {
-      const record = await runStep(name, script);
-      records.push(record);
-      // degraded 不算失败：数据已经进来了，只是模型没参与评分。
-      if (record.exit === 'failed' || record.exit === 'timeout') {
-        realtimeOk = false;
-        if (blocking) break;
+    // --loop 0/缺省 = 只跑一轮（保持原有行为，本地调试与手工触发不受影响）。
+    const cycles = Math.max(1, Number(argValue('--loop')) || 1);
+    // 间隔按「轮次起点到下一次起点」算，抓取耗时不会把节奏越拖越慢。
+    const intervalSec = Math.max(60, Number(argValue('--interval')) || 600);
+    const clusterEvery = Math.max(0, Number(argValue('--cluster-every')) || 0);
+
+    let okRounds = 0;
+    let badRounds = 0;
+
+    for (let round = 1; round <= cycles; round++) {
+      const roundStart = Date.now();
+      if (cycles > 1) {
+        console.log(`\n${'#'.repeat(52)}`);
+        console.log(`⚡ 实时轮次 ${round}/${cycles}   ${new Date().toISOString()}`);
+        console.log('#'.repeat(52));
+      }
+
+      const includeCluster = clusterEvery > 0 && round % clusterEvery === 0;
+      let ok = false;
+      try {
+        ({ ok } = await runRealtimeRound(includeCluster));
+      } catch (error) {
+        // 单轮抛异常（记录指标失败等）不该打断整条循环，否则一次数据库
+        // 抖动就会让剩下几小时的更新全部落空。
+        console.error(`✗ 第 ${round} 轮异常：${error instanceof Error ? error.message : String(error)}`);
+        ok = false;
+      }
+      ok ? okRounds++ : badRounds++;
+
+      // 连续 3 轮毫无起色就别耗着 runner 了，把失败信号尽早抛给 CI。
+      if (okRounds === 0 && badRounds >= 3) {
+        console.error('\n✗ 连续 3 轮全部失败，提前终止本轮循环');
+        break;
+      }
+
+      if (round < cycles) {
+        const elapsedSec = (Date.now() - roundStart) / 1000;
+        const waitSec = intervalSec - elapsedSec;
+        if (waitSec > 0) {
+          console.log(`\n⏳ 下一轮在 ${Math.round(waitSec)}s 后开始（周期 ${intervalSec}s）`);
+          await sleep(waitSec * 1000);
+        } else {
+          console.warn(`\n⚠️  本轮耗时 ${Math.round(elapsedSec)}s 已超过 ${intervalSec}s 周期，立即开始下一轮`);
+        }
       }
     }
-    if (!realtimeOk) process.exitCode = 1;
-    await recordRun('realtime', 'realtime', records, realtimeOk);
-    if (records.some(r => r.exit === 'degraded')) {
-      console.warn('\n⚠️  本轮有步骤降级完成（模型未参与），已记入 pipeline_runs.metrics.degraded');
+
+    if (cycles > 1) {
+      console.log(`\n📊 循环结束：成功 ${okRounds} 轮，失败 ${badRounds} 轮`);
     }
-    if (aiDisabled.length > 0) {
-      console.log(`⏸  本轮按后台开关跳过：${aiDisabled.map(p => PURPOSE_LABELS[p]).join('、')}`);
-    }
+    // 单轮失败不算整体失败——环形任务的语义是「这一段还活着」；
+    // 只有半数以上轮次失败才判定这次触发不可用。
+    if (badRounds > 0 && badRounds >= okRounds) process.exitCode = 1;
     return;
   }
 

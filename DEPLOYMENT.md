@@ -69,16 +69,59 @@ npm run dev      # 启动开发服务器
 
 ### GitHub Actions 定时任务
 
-已配置两个 GitHub Actions：
+| 工作流 | 频率 | 职责 |
+|---|---|---|
+| `fast-fetch.yml` | 每 6 小时播种 + **单次连跑 32 轮 × 10 分钟** | 增量抓取 → 预筛 → 正文 → 评分 → 状态校准；每 6 轮补一次事件聚类 |
+| `fetch.yml` | 每天 18:00 UTC（次日 02:00 北京） | 全量深度补全（正文补齐 + 全量聚类） |
+| `daily-report.yml` / `weekly-report.yml` / `monthly-report.yml` | 见文件 | 日报 / 周报 / 月刊 |
+| `score-sentinel.yml` | 每周一 03:23 UTC | 评分链路哨兵 |
+| `smoke.yml` | push / 手动 | 线上冒烟（`workflow_dispatch`，push 不会自动跑） |
 
-1. **每2小时采集** (`.github/workflows/fetch.yml`)
-   - 采集新文章
-   - 自动评分
-   - 去重入库
+#### ⚠️ 为什么不靠 cron 做 10 分钟级更新
 
-2. **每日20:00（北京时间）生成日报** (`.github/workflows/daily-report.yml`)
-   - 生成当日日报
-   - 推送到 Supabase
+2026-12-03 排查结论：**这个仓库的 GitHub schedule 延迟在 10 小时量级**。
+
+- 周报哨兵配 `23 3 * * 1`（周一 03:23 UTC），2026-11-23 实际 **13:13** 才跑 —— 延迟 9h50m
+- 月度任务配 28–31 号，实际每月 **1 号** 才跑
+- `fast-fetch.yml` 配每 10 分钟（144 次/天），`pipeline_runs` 与 `gh run list` 双向印证实际只有 **1 次/天**
+
+机制：延迟期间待跑位只保留一个，后续触发互相覆盖，于是高频 cron 被压成低频。
+**调 cron 表达式没用，瓶颈不在表达式。**
+
+所以改成「一次触发自己连着跑多轮」：`--loop 32 --interval 600`，
+更新频率不再取决于调度器是否准时，只看这一次有没有被叫醒。
+
+两道保险：
+
+1. **播种 cron**（`23 */6 * * *`）：每 6 小时叫醒一次。被延迟也会醒，只是晚点。
+2. **自触发链**：循环结束 `if: always()` dispatch 下一次，间隔为零。
+   需要仓库 secret `PIPELINE_PAT`（细粒度 token，权限 `Actions: Read and write`）。
+   **`GITHUB_TOKEN` 不行**——GitHub 反递归限制禁止它触发新的 workflow 运行。
+
+没配 `PIPELINE_PAT` 时链条那步自动跳过并打日志，只靠播种 cron：
+覆盖时长从接近 24h 打对折到约 10h/天，但不会断，也不会报错。
+
+#### 排查「没有实时更新」的正确顺序
+
+别先怀疑抓取脚本，先确认管线到底跑没跑：
+
+```sql
+-- 1. 最近跑了没（一次触发 = 多行，trigger=realtime）
+select id, started_at, finished_at, trigger, status, metrics
+from pipeline_runs order by started_at desc limit 20;
+
+-- 2. 跑成功但没内容 → 看预筛/评分是不是全灭
+select status, count(*) from articles
+where created_at > now() - interval '2 days' group by status;
+```
+
+```bash
+# 3. GitHub 侧：schedule 是否被延迟（对比 cron 的应跑时间）
+gh run list --workflow="fast-fetch.yml" --limit 20
+```
+
+`pipeline_runs.metrics.degraded_steps` 非空 = 数据进库了但模型没参与评分；
+`status=failed` 且 `ai_disabled` 非空 = 后台把模型开关关掉了，属主动刹车，不是故障。
 
 ### 手动触发
 
@@ -88,6 +131,9 @@ npm run fetch
 
 # 评分
 npm run score
+
+# 实时模式跑两轮（验证环形任务用，间隔 240 秒）
+npx tsx src/scripts/run-pipeline.ts --realtime --loop 2 --interval 240
 
 # 生成周报
 npm run report -- weekly 2026 27
