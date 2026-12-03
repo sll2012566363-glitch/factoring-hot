@@ -54,13 +54,27 @@ describe('resolveRateLimits', () => {
     assert.deepEqual(resolveRateLimits({}), DEFAULT_LIMITS);
   });
 
-  it('三个范围各读各的 env，互不影响', () => {
+  it('各范围各读各的 env，互不影响', () => {
     const limits = resolveRateLimits({
       PUBLIC_API_RATE_LIMIT: '30',
       PUBLIC_FEED_RATE_LIMIT: '90',
       PUBLIC_IMG_PROXY_RATE_LIMIT: '300',
     });
-    assert.deepEqual(limits, { api: 30, feed: 90, proxy: 300 });
+    assert.equal(limits.api, 30);
+    assert.equal(limits.feed, 90);
+    assert.equal(limits.proxy, 300);
+    // 后台两份预算没配，必须保持默认，不能被公开接口的 env 带跑
+    assert.equal(limits.admin, DEFAULT_LIMITS.admin);
+    assert.equal(limits['admin-test'], DEFAULT_LIMITS['admin-test']);
+  });
+
+  it('后台测试接口的默认额度最紧——它是唯一会真实花钱的接口', () => {
+    assert.ok(DEFAULT_LIMITS['admin-test'] < DEFAULT_LIMITS.api);
+    assert.equal(DEFAULT_LIMITS['admin-test'], 5);
+  });
+
+  it('后台与公开接口分桶，互不占用额度', () => {
+    assert.notEqual(rateLimitKey('admin', '1.1.1.1', 0), rateLimitKey('api', '1.1.1.1', 0));
   });
 
   it('只配一个时其余仍走默认值', () => {

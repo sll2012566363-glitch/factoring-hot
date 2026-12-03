@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCloudAdmin } from '@/lib/admin-guard';
+import { adminRateLimit } from '@/lib/admin-rate-limit';
 import { supabaseAdmin } from '@/lib/supabase';
 import {
   byModel,
@@ -69,6 +70,9 @@ function clampDays(raw: string | null): number {
 }
 
 export async function GET(request: NextRequest) {
+  // 先限流、后鉴权：反过来的话未登录的暴力请求会先打穿身份服务。
+  const limited = await adminRateLimit(request, 'admin');
+  if (limited) return limited;
   const guard = await requireCloudAdmin(request);
   if (!guard.ok) {
     return NextResponse.json(

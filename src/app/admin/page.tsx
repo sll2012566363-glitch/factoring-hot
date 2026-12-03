@@ -84,8 +84,23 @@ type SourcesHealth = {
   healthy: number;
   failed: number;
   stale: number;
+  paused: number;
   generatedAt: string;
-  failedSources: { name: string; consecutiveFailures: number; lastFetchedAt: string | null; lastStatus: string | null }[];
+  failedSources: {
+    id: string;
+    name: string;
+    consecutiveFailures: number;
+    lastFetchedAt: string | null;
+    lastStatus: string | null;
+    lastError: string | null;
+  }[];
+  pausedSources: {
+    id: string;
+    name: string;
+    consecutiveFailures: number;
+    lastFetchedAt: string | null;
+    lastError: string;
+  }[];
 };
 
 const PURPOSE_LABELS: Record<string, string> = {
@@ -184,6 +199,8 @@ export default function AdminPage() {
   const [sourcesHealth, setSourcesHealth] = useState<SourcesHealth | null>(null);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourcesError, setSourcesError] = useState('');
+  const [sourcesBusy, setSourcesBusy] = useState<string | null>(null);
+  const [sourcesMessage, setSourcesMessage] = useState('');
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -381,6 +398,37 @@ export default function AdminPage() {
       setSourcesLoading(false);
     }
   }, [isAdmin, accessToken]);
+
+  /**
+   * 恢复一个被自动暂停的信源。
+   * 服务端会再确认一次「它确实是被自动暂停的」，不去动人工停用的源。
+   */
+  const resumeSource = useCallback(
+    async (id: string, name: string) => {
+      if (!accessToken) return;
+      setSourcesBusy(id);
+      setSourcesMessage('');
+      try {
+        const response = await fetch('/api/admin/sources-health', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'resume', id }),
+        });
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (!response.ok) {
+          setSourcesMessage(body?.error || `恢复失败（HTTP ${response.status}）`);
+          return;
+        }
+        setSourcesMessage(`已恢复「${name}」，下一轮抓取会重新尝试。`);
+        await loadSourcesHealth();
+      } catch {
+        setSourcesMessage('网络异常，未能恢复该信源');
+      } finally {
+        setSourcesBusy(null);
+      }
+    },
+    [accessToken, loadSourcesHealth]
+  );
 
   useEffect(() => {
     if (tab === 'sources') void loadSourcesHealth();
@@ -733,6 +781,46 @@ export default function AdminPage() {
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  )}
+
+                  {sourcesHealth.pausedSources.length > 0 && (
+                    <div>
+                      <div className="admin-subhead">
+                        <h3>已自动暂停</h3>
+                        <span>{sourcesHealth.paused} 个 · 连续失败 5 次自动停用</span>
+                      </div>
+                      <p className="admin-hint">
+                        连续失败达到阈值后自动停用，避免在坏掉的源上反复重试、把错误内容放大。
+                        恢复后下一轮抓取即会重新尝试；只作用于自动暂停的源，不会动人工停用的。
+                      </p>
+                      {sourcesMessage && <p className="admin-hint">{sourcesMessage}</p>}
+                      <div className="admin-table-wrap">
+                        <table className="admin-table">
+                          <thead>
+                            <tr><th>信源</th><th>失败次数</th><th>最近错误</th><th>操作</th></tr>
+                          </thead>
+                          <tbody>
+                            {sourcesHealth.pausedSources.map((row) => (
+                              <tr key={row.id}>
+                                <td><strong>{row.name}</strong></td>
+                                <td className="ai-error-cell">{row.consecutiveFailures} 次</td>
+                                <td>{row.lastError || '—'}</td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="admin-mini"
+                                    disabled={sourcesBusy === row.id}
+                                    onClick={() => void resumeSource(row.id, row.name)}
+                                  >
+                                    {sourcesBusy === row.id ? '恢复中…' : '恢复抓取'}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
                 </>

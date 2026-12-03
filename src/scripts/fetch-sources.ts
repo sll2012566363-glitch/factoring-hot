@@ -9,6 +9,8 @@ import { keepProcessAlive } from '../lib/keep-process-alive';
 import { readHtmlResponse } from '../lib/http-text';
 import { isScriptInvoked } from '../lib/script-entry';
 
+import { AUTO_PAUSE_MARKER, describeSourceError, shouldAutoPause } from '../lib/source-health';
+
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -555,10 +557,37 @@ export async function runFetch() {
   async function recordHealth(source: Source, outcome: 'success' | 'error', fetched: number, inserted: number, message?: string) {
     const now = new Date().toISOString();
     await supabase.from('sources').update({ last_fetched_at: now }).eq('id', source.id);
-    const payload = outcome === 'success'
-      ? { last_fetch_status: outcome, last_fetch_error: null, last_fetch_article_count: fetched, last_fetch_new_article_count: inserted, consecutive_failures: 0 }
-      : { last_fetch_status: outcome, last_fetch_error: (message || 'Unknown fetch error').substring(0, 500), last_fetch_article_count: fetched, last_fetch_new_article_count: inserted, consecutive_failures: (source.consecutive_failures || 0) + 1 };
     if (extendedHealthColumnsAvailable === false) return;
+
+    let payload: Record<string, unknown>;
+    if (outcome === 'success') {
+      payload = {
+        last_fetch_status: outcome,
+        last_fetch_error: null,
+        last_fetch_article_count: fetched,
+        last_fetch_new_article_count: inserted,
+        consecutive_failures: 0,
+      };
+    } else {
+      const failures = (source.consecutive_failures || 0) + 1;
+      const autoPause = shouldAutoPause(failures);
+      payload = {
+        last_fetch_status: outcome,
+        // 自动暂停时把原因写成前缀，后台「信源健康」据此识别「已暂停」。
+        // 不新增列，是为了不必为了这个功能再跑一次内容库迁移。
+        last_fetch_error: describeSourceError(failures, message),
+        last_fetch_article_count: fetched,
+        last_fetch_new_article_count: inserted,
+        consecutive_failures: failures,
+        // 达到阈值就停用这个源：坏掉的源反复重试只会把错误内容放大。
+        ...(autoPause ? { active: false } : {}),
+      };
+      if (autoPause) {
+        // 带上标记前缀，运维在 Actions 日志里 grep「自动暂停」就能找到所有被停用的源
+        console.warn(`  ⏸  ${AUTO_PAUSE_MARKER} ${source.name} 连续失败 ${failures} 次（后台「信源健康」可恢复）`);
+      }
+    }
+
     const { error: healthError } = await supabase.from('sources').update(payload).eq('id', source.id);
     if (healthError && /(column .* does not exist|could not find the .* column)/i.test(healthError.message)) {
       extendedHealthColumnsAvailable = false;

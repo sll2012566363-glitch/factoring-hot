@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCloudAdmin } from '@/lib/admin-guard';
+import { adminRateLimit } from '@/lib/admin-rate-limit';
 import { cloudConfig } from '@/lib/cloud-config';
 import { describeConnectError, providerPreset } from '@/lib/ai-models';
 
@@ -36,6 +37,9 @@ function str(value: unknown): string {
 }
 
 export async function POST(request: NextRequest) {
+  // 先限流、后鉴权：反过来的话未登录的暴力请求会先打穿身份服务。
+  const limited = await adminRateLimit(request, 'admin-test');
+  if (limited) return limited;
   const guard = await requireCloudAdmin(request);
   if (!guard.ok) {
     return NextResponse.json({ error: guard.message, code: guard.code }, { status: guard.status });

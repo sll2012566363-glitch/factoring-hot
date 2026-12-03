@@ -5,15 +5,22 @@
 import { createClient } from '@supabase/supabase-js';
 import { keepProcessAlive } from '../lib/keep-process-alive';
 import { isScriptInvoked } from '../lib/script-entry';
-import { titleSimilarity } from '../lib/title-similarity';
+import { titleOverlap } from '../lib/title-similarity';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-const SIMILARITY_THRESHOLD = 0.4; // 二元组 Jaccard 阈值
-const CLUSTER_WINDOW_DAYS = 14;    // 只聚类最近 N 天的文章
+/**
+ * 聚类阈值（重叠系数，不是 Jaccard）。
+ * 换算：两标题等长、交集占 57% 时 Jaccard = 0.4，重叠系数 ≈ 0.57，故取 0.6。
+ */
+const OVERLAP_THRESHOLD = 0.6;
+/** 只聚类最近 5 天（120 小时）的文章——窗口太长会把小事件的早期报道卷进来。 */
+const CLUSTER_WINDOW_DAYS = 5;
+/** 单个事件最多收 10 条，超出按分数取前 10，其余回归独立条目。 */
+const MAX_CLUSTER_SIZE = 10;
 
 // ── Union-Find for clustering ─────────────────────────
 
@@ -89,8 +96,11 @@ export async function runClustering() {
 
   for (let i = 0; i < articles.length; i++) {
     for (let j = i + 1; j < articles.length; j++) {
-      const sim = titleSimilarity(articles[i].title, articles[j].title);
-      if (sim >= SIMILARITY_THRESHOLD) {
+      // 同一信源的两条相似标题不合并：连发两条通常是同一件事的两次进展，
+      // 硬合成一条会把"进展"抹掉。跨源重合才说明是同一事件的多次报道。
+      if (articles[i].source_id && articles[i].source_id === articles[j].source_id) continue;
+      const overlap = titleOverlap(articles[i].title, articles[j].title);
+      if (overlap >= OVERLAP_THRESHOLD) {
         uf.union(articles[i].id, articles[j].id);
       }
     }
@@ -116,7 +126,8 @@ export async function runClustering() {
     // Sort by score descending — highest scored article is the primary
     members.sort((a, b) => (b.score || 0) - (a.score || 0));
     const primary = members[0];
-    const related = members.slice(1);
+    // 单簇上限：超出部分不并入 related，让它们回到独立条目
+    const related = members.slice(1, MAX_CLUSTER_SIZE);
 
     // Get unique sources
     const allSources = members.map(m => m.source_name || m.source_id).filter(Boolean);

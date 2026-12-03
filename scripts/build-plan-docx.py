@@ -25,7 +25,8 @@ def headings(md_path):
 
 
 def norm(s):
-    return re.sub(r'\s+', '', s)
+    # 标题里的反引号/加粗标记在 docx 里是样式而非字符，PDF 文本里不会出现，比对时先剥掉
+    return re.sub(r'\s+', '', s.replace('`', '').replace('**', ''))
 
 
 def pdf_pages_text(pdf):

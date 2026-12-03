@@ -11,15 +11,33 @@ name: Realtime Pipeline (continuous 10-min cycles)
 # 改成「一次触发自己连着跑 32 轮 × 10 分钟」——更新频率不再取决于调度器
 # 会不会准时叫醒我们，只取决于这一次有没有被叫醒。
 #
+# 2026-12 起分两步走（更彻底的解法）：
+#   第一步（现行）：轮数变成 workflow_dispatch 的输入 `rounds`。
+#                   默认 30 轮，行为与之前完全一致；传 1 则跑一轮就退。
+#   第二步（待外部定时器配好）：由 cron-job.org 之类的准点定时器每 10 分钟
+#                   发 rounds=1 的 dispatch，把"更新频率"交还给调度器，
+#                   不再用长挂循环去对抗 schedule 延迟。届时播种 cron 再降频。
+#
 # 两道保险：
-#   1. 播种 cron：每 6 小时叫醒一次（被延迟也会醒，只是晚点）。
+#   1. 播种 cron：每 6 小时叫醒一次（被延迟也会醒，只是晚点）。第二步之前不能删。
 #   2. 自触发链：跑完立刻 dispatch 下一次（需 secret PIPELINE_PAT）。
 #      没配 PAT 时自动跳过，只靠播种 cron，覆盖时长打对折但不会断。
+#      短任务模式（rounds=1）不接力——接力是"没人叫醒时自己撑住"的兜底，
+#      外部定时器已经在叫醒，再接力就成了一条停不下来的长链。
 
 on:
   schedule:
-    - cron: '23 */6 * * *'
-  workflow_dispatch:       # 手动触发
+    - cron: '23 */6 * * *'   # 保留：兜底。外部定时器确认稳定前不能删，否则一旦没配好就是"完全不更新"
+  workflow_dispatch:         # 手动触发 / 外部定时器触发
+    inputs:
+      rounds:
+        description: '本次跑多少轮（外部定时器建议传 1）'
+        required: false
+        default: '30'
+      reason:
+        description: '触发来源备注，只用于日志'
+        required: false
+        default: 'manual'
 
 concurrency:
   group: factoring-content-pipeline
@@ -50,13 +68,28 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_API_URL: ${{ secrets.LLM_API_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          RAW_ROUNDS: ${{ github.event.inputs.rounds }}
+          TRIGGER_REASON: ${{ github.event.inputs.reason }}
         # --cluster-every 6：每 6 轮（约 1 小时）补一次事件聚类，
         # 顶替原先每小时一次的 fetch.yml 全量任务。
         # --max-minutes 280：墙钟预算。单轮抓取偶发变慢会走「立即下一轮」
         # 分支，光靠轮数封不住总时长；而 job 一旦撞上 timeout-minutes，
         # 后面的自触发步骤就不会执行，链条正好断在最需要它的地方。
         # 280 分钟 + 审计 + 自触发 ≈ 285，距 350 上限留 65 分钟余量。
-        run: npx tsx src/scripts/run-pipeline.ts --realtime --loop 30 --interval 600 --cluster-every 6 --max-minutes 280
+        #
+        # 轮数由 ROUNDS 决定：
+        #   · 定时/手动的 6 小时播种仍跑 30 轮（现状不变）
+        #   · 外部准点定时器传 rounds=1，跑一轮就退出，把"更新频率"交给调度器，
+        #     不再用长挂循环去对抗 GitHub schedule 的延迟
+        run: |
+          ROUNDS="${RAW_ROUNDS:-30}"
+          case "$ROUNDS" in
+            ''|*[!0-9]*) echo "rounds 非法（$ROUNDS），按 30 处理"; ROUNDS=30 ;;
+          esac
+          if [ "$ROUNDS" -lt 1 ]; then ROUNDS=1; fi
+          if [ "$ROUNDS" -gt 32 ]; then ROUNDS=32; fi
+          echo "trigger=${TRIGGER_REASON:-schedule} rounds=$ROUNDS"
+          npx tsx src/scripts/run-pipeline.ts --realtime --loop "$ROUNDS" --interval 600 --cluster-every 6 --max-minutes 280
 
       - name: Audit source full-text quality
         if: always()
@@ -71,9 +104,21 @@ jobs:
         if: always()
         env:
           PIPELINE_PAT: ${{ secrets.PIPELINE_PAT }}
+          RAW_ROUNDS: ${{ github.event.inputs.rounds }}
         run: |
           if [ -z "$PIPELINE_PAT" ]; then
             echo "PIPELINE_PAT 未配置，跳过自触发；本仓库将只依赖每 6 小时的播种 cron。"
+            exit 0
+          fi
+          # 短任务模式（rounds=1，由外部定时器触发）不接力：
+          # 接力是"没人叫醒我们时自己撑住"的兜底手段，外部定时器已经负责叫醒，
+          # 再接力就会变成一条停不下来的长链，把短任务的好处全部抵消。
+          ROUNDS="${RAW_ROUNDS:-30}"
+          case "$ROUNDS" in
+            ''|*[!0-9]*) ROUNDS=30 ;;
+          esac
+          if [ "$ROUNDS" -le 1 ]; then
+            echo "短任务模式（rounds=$ROUNDS），不接力；下一次由外部定时器触发。"
             exit 0
           fi
           # GITHUB_TOKEN 无法触发新的 workflow 运行（GitHub 反递归限制），
@@ -83,7 +128,7 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/fast-fetch.yml/dispatches" \
-            -d '{"ref":"main"}')
+            -d "{\"ref\":\"main\",\"inputs\":{\"rounds\":\"$ROUNDS\",\"reason\":\"chain\"}}")
           echo "dispatch HTTP $code"
           if [ "$code" != "204" ]; then
             cat /tmp/dispatch.out

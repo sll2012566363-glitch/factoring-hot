@@ -12,11 +12,11 @@
  * 如果共用一个计数器，读一篇带图文章就会把「查接口」的额度耗光。
  */
 
-export type RateLimitScope = 'api' | 'feed' | 'proxy';
+export type RateLimitScope = 'api' | 'feed' | 'proxy' | 'admin' | 'admin-test';
 
 export type RateLimitScopeList = RateLimitScope[];
 
-export const RATE_LIMITS: RateLimitScopeList = ['api', 'feed', 'proxy'];
+export const RATE_LIMITS: RateLimitScopeList = ['api', 'feed', 'proxy', 'admin', 'admin-test'];
 
 export const WINDOW_MS = 60_000;
 
@@ -29,6 +29,11 @@ export const DEFAULT_LIMITS: Record<RateLimitScope, number> = {
   api: 60,
   feed: 120,
   proxy: 240,
+  admin: 60,
+  // ai-models/test 会代发真实的大模型请求（20 秒超时、消耗真实额度），是唯一会花钱的后台接口，
+  // 所以单独压到 5 次/分钟。注意：这个默认值不经过 clampLimit（没配 env 时直接取 fallback），
+  // 因此允许低于 MIN_LIMIT；一旦有人配了 env，就会被夹到 10。
+  'admin-test': 5,
 };
 
 /** 对应的环境变量名，写在这里是为了文档和代码不会各说各的。 */
@@ -36,6 +41,8 @@ export const LIMIT_ENV_KEYS: Record<RateLimitScope, string> = {
   api: 'PUBLIC_API_RATE_LIMIT',
   feed: 'PUBLIC_FEED_RATE_LIMIT',
   proxy: 'PUBLIC_IMG_PROXY_RATE_LIMIT',
+  admin: 'ADMIN_RATE_LIMIT',
+  'admin-test': 'ADMIN_TEST_RATE_LIMIT',
 };
 
 /** 把 env 里的字符串夹成合法额度；非法或缺失一律回落到默认值。 */
