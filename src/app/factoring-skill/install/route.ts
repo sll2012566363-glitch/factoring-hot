@@ -4,7 +4,7 @@ import { originFromHeaders } from '@/lib/agent-config';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /factoring-skill/install.sh
+ * GET /factoring-skill/install
  *
  * 安装器：只创建目录、写入 SKILL.md，不改其它 Skill、不写 shell 配置。
  * 用 bash <(curl -fsSL ...) 执行，所以必须保证 POSIX 下能跑通。
@@ -15,8 +15,8 @@ export async function GET(request: NextRequest) {
   const script = `#!/usr/bin/env bash
 # 保理 HOT Skill 安装器
 # 用法：
-#   bash <(curl -fsSL ${origin}/factoring-skill/install.sh) --target agents
-#   bash <(curl -fsSL ${origin}/factoring-skill/install.sh) --target claude
+#   bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents
+#   bash <(curl -fsSL ${origin}/factoring-skill/install) --target claude
 set -euo pipefail
 
 ORIGIN="${origin}"
@@ -27,9 +27,9 @@ usage() {
 安装「保理 HOT」Skill（只读资讯查询）
 
 用法:
-  install.sh --target agents   # 装到 ~/.agents/skills/factoring-hot（多个 Agent 共用）
-  install.sh --target claude   # 装到 ~/.claude/skills/factoring-hot
-  install.sh --help
+  install --target agents   # 装到 ~/.agents/skills/factoring-hot（多个 Agent 共用）
+  install --target claude   # 装到 ~/.claude/skills/factoring-hot
+  install --help
 
 说明:
   - 只创建目录并写入 SKILL.md，不修改其它 Skill，不写 shell 配置。

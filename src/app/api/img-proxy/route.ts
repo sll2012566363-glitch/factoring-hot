@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dns from 'node:dns/promises';
 import { checkRateLimit } from '@/lib/public-api-utils';
+import { decodeImgProxySrc } from '@/lib/img-proxy';
 
 export const runtime = 'nodejs';
 
@@ -66,8 +67,19 @@ export async function GET(request: NextRequest) {
   const limited = await checkRateLimit(request, { scope: 'proxy' });
   if (limited) return limited;
 
-  const imageUrl = request.nextUrl.searchParams.get('url');
-  if (!imageUrl) {
+  // 优先读 `u`（base64url，绕 WAF 对明文外部 URL 的拦截）；旧 `url=` 明文格式保留兼容（已被 WAF 拦）
+  const encoded = request.nextUrl.searchParams.get('u');
+  const legacyUrl = request.nextUrl.searchParams.get('url');
+  let imageUrl: string;
+  if (encoded) {
+    try {
+      imageUrl = decodeImgProxySrc(encoded);
+    } catch {
+      return new NextResponse('Invalid encoded url', { status: 400 });
+    }
+  } else if (legacyUrl) {
+    imageUrl = legacyUrl;
+  } else {
     return new NextResponse('Missing url parameter', { status: 400 });
   }
 

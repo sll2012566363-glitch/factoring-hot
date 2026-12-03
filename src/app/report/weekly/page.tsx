@@ -88,7 +88,7 @@ export default function WeeklyReportPage() {
         <section className="mt-5 border border-[var(--line)] bg-white p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold tracking-[0.14em] text-[var(--navy)]">ARCHIVE</p>
+              <p className="text-xs font-semibold tracking-[0.14em] text-[var(--navy)]">往期</p>
               <h2 className="mt-1 text-base font-semibold text-[var(--ink)]">往期周报</h2>
             </div>
             <select

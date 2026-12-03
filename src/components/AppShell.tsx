@@ -51,7 +51,8 @@ function SiteFoot() {
               <li><Link href="/all">实时动态</Link></li>
               <li><Link href="/topics">主题追踪</Link></li>
               <li><Link href="/report">行业日报</Link></li>
-              <li><Link href="/archive">报告归档</Link></li>
+              <li><Link href="/report/weekly">周度复盘</Link></li>
+              <li><Link href="/report/monthly">月度观察</Link></li>
             </ul>
           </div>
           <div className="foot-col">

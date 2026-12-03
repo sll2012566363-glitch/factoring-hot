@@ -38,10 +38,9 @@ export async function GET(request: NextRequest) {
 - [实时动态](${origin}/all)：按时间倒序的全部终审动态
 - [主题追踪](${origin}/topics)：多信源热点事件 + 按议题归类的行业动态
 - [区域观察](${origin}/regions)：按省市看地方监管与协会动态
-- [行业日报](${origin}/report)：每天 18:00 一期
-- [周度复盘](${origin}/report/weekly)：每周日 18:00 一期
-- [月度观察](${origin}/report/monthly)：每月最后一天 18:00 一期
-- [报告归档](${origin}/archive)：历史期次
+- [行业日报](${origin}/report)：每天 18:00 一期，往期可在页内切换
+- [周度复盘](${origin}/report/weekly)：每周日 18:00 一期，往期可在页内切换
+- [月度观察](${origin}/report/monthly)：每月最后一天 18:00 一期，往期可在页内切换
 - [关于本站](${origin}/about)：口径、评分与信源说明
 - [Agent 接入](${origin}/agent)：Skill / MCP / RSS / API 四种接入方式
 

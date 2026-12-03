@@ -15,7 +15,6 @@ const MAIN_NAV = [
   { href: '/report', label: '行业日报' },
   { href: '/report/weekly', label: '周度复盘' },
   { href: '/report/monthly', label: '月度观察' },
-  { href: '/archive', label: '报告归档' },
   { href: '/about', label: '关于本站' },
 ];
 

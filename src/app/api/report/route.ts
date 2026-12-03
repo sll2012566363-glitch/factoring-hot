@@ -14,6 +14,24 @@ export async function GET(request: NextRequest) {
   if (rateBlocked) return rateBlocked;
   const searchParams = request.nextUrl.searchParams;
 
+  // 列表模式：往期日报清单，供日报页侧栏切换期次（报告归档并入日报页）。
+  if (searchParams.get('list') === '1') {
+    const servable = latestServableDate();
+    const { data, error } = await supabase
+      .from('daily_reports')
+      .select('id, report_date, report_title, total_articles, generated_at')
+      .lte('report_date', servable)
+      .order('report_date', { ascending: false })
+      .limit(31);
+    if (error) {
+      return NextResponse.json({ error: 'Failed to list reports' }, { status: 500 });
+    }
+    return NextResponse.json(
+      { reports: data || [] },
+      { headers: { 'Cache-Control': 'public, max-age=120, s-maxage=300' } },
+    );
+  }
+
   // 日报每天 18:00（北京时间）出刊。18:00 之前，"今天这一期"根本还没到出刊时间，
   // 所以把可取范围上限压到"已到出刊时间的最近一天"——即便库里因为别的入口
   // 提前写过一份今天的脏数据，也不能端给用户。

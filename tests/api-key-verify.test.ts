@@ -70,16 +70,34 @@ describe('lookupApiKey · env 主密钥', () => {
       fetchImpl: impl,
       env: {},
     });
-    assert.equal(result.outcome, 'invalid');
+    // 非 bhk_ 前缀的 header 值一律当「没带 key」（见 sharecode 注入场景），
+    // 自然也不可能被误判成主密钥。
+    assert.equal(result.outcome, 'none');
   });
 });
 
 describe('lookupApiKey · 格式不对', () => {
-  it('格式不对直接 invalid，一次库都不查', async () => {
+  it('bhk_ 前缀但格式不对 → invalid，一次库都不查', async () => {
     const { impl, calls } = fakeFetch(() => ({ json: [] }));
-    const result = await lookupApiKey(request({ 'x-api-key': 'not-a-key' }), { fetchImpl: impl, env: {} });
+    const result = await lookupApiKey(request({ 'x-api-key': 'bhk_badformat' }), { fetchImpl: impl, env: {} });
     assert.equal(result.outcome, 'invalid');
     assert.equal(calls.length, 0, '垃圾字符串不该消耗一次云库查询');
+  });
+});
+
+describe('lookupApiKey · 网关 sharecode 注入', () => {
+  it('非 bhk_ 前缀的 x-api-key（sharecode）当没带 key，不误报 invalid', async () => {
+    const { impl, calls } = fakeFetch(() => ({ json: [] }));
+    const result = await lookupApiKey(request({ 'x-api-key': 'TBE5HLSLE2' }), { fetchImpl: impl, env: {} });
+    assert.equal(result.outcome, 'none');
+    assert.equal(calls.length, 0, 'sharecode 不该触发云库查询');
+  });
+
+  it('非 bhk_ 前缀的 Authorization 也当没带 key', async () => {
+    const { impl, calls } = fakeFetch(() => ({ json: [] }));
+    const result = await lookupApiKey(request({ authorization: 'TBE5HLSLE2' }), { fetchImpl: impl, env: {} });
+    assert.equal(result.outcome, 'none');
+    assert.equal(calls.length, 0);
   });
 });
 

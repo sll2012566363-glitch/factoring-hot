@@ -92,6 +92,12 @@ export async function lookupApiKey(
   const master = (opts.env ?? process.env).API_KEY;
   if (master && safeEqual(master, presented)) return { outcome: 'master' };
 
+  // 云站点网关会在带 sharecode 的请求里往 x-api-key / authorization 覆盖注入 sharecode，
+  // 而 sharecode 不是 bhk_ 前缀。这里把「非 bhk_ 前缀」的 header 值一律当「没带 key」，
+  // 否则带分享码访问时 sharecode 会被误判成格式错误的 API Key，导致 API / feed / 图片
+  // 代理全线 401。用户真带 bhk_ 开头但格式错的 key，仍会落到下面的 invalid 分支给提示。
+  if (!presented.startsWith('bhk_')) return { outcome: 'none' };
+
   const parsed = parseApiKey(presented);
   if (!parsed) return { outcome: 'invalid' };
 

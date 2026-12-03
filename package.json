@@ -22,7 +22,9 @@
     "quality:backfill": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/backfill-content-quality.ts",
     "quality:rescreen": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/rescreen-keywords.ts",
     "score:recalibrate": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/rescore-full-articles.ts",
-    "selection:reconcile": "RUN_SCRIPT=reconcile-selection node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/reconcile-selection.ts"
+    "selection:reconcile": "RUN_SCRIPT=reconcile-selection node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/reconcile-selection.ts",
+    "img-proxy:backfill": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/backfill-img-proxy.ts",
+    "report:nov-backfill": "FORCE_REPORT_REBUILD=true node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/backfill-nov-reports.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

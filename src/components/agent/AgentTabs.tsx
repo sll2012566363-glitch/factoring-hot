@@ -152,16 +152,16 @@ export default function AgentTabs({ origin }: { origin: string }) {
           <h3 className="agent-subtitle">用命令行安装</h3>
           <CodeBlock
             caption="通用 Agent Skills 目录（Codex、Gemini CLI、GitHub Copilot、OpenCode 共用）"
-            code={`bash <(curl -fsSL ${origin}/factoring-skill/install.sh) --target agents`}
+            code={`bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents`}
           />
           <CodeBlock
             caption="Claude Code"
-            code={`bash <(curl -fsSL ${origin}/factoring-skill/install.sh) --target claude`}
+            code={`bash <(curl -fsSL ${origin}/factoring-skill/install) --target claude`}
           />
           <p className="agent-note">
             通用目录是 <code>~/.agents/skills/factoring-hot</code>，装一次就能被多个 Agent 发现；
             Claude Code 会额外建一个指向同一目录的软链，不复制第二份。执行前可以先看看{' '}
-            <a href="/factoring-skill/install.sh">install.sh</a> 和{' '}
+            <a href="/factoring-skill/install">install</a> 和{' '}
             <a href="/factoring-skill/SKILL.md">SKILL.md</a>。
           </p>
 

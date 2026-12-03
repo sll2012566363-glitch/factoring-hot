@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { encodeImgProxySrc } from './img-proxy';
 
 /**
  * 统一的正文 HTML 提取（page.tsx 实时抓取 / enrich-articles / backfill-html 共用）。
@@ -284,7 +285,7 @@ function rewriteImages(
     let absoluteUrl: string;
     try { absoluteUrl = new URL(src, baseUrl).href; } catch { $img.remove(); return; }
     if (!/^https?:/.test(absoluteUrl)) { $img.remove(); return; }
-    $img.attr('src', `/api/img-proxy?url=${encodeURIComponent(absoluteUrl)}`);
+    $img.attr('src', encodeImgProxySrc(absoluteUrl));
     $img.removeAttr('data-src');
     $img.removeAttr('data-original');
     $img.removeAttr('data-lazy-src');

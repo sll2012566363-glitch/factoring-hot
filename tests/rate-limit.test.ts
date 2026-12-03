@@ -248,13 +248,22 @@ describe('checkRateLimit · 带 key 的请求', () => {
     });
   });
 
-  it('格式不对 → 401，且不去查库', async () => {
+  it('bhk_ 前缀但格式不对 → 401，且不去查库', async () => {
     let called = 0;
     await withFetch([], async () => {
-      const response = await checkRateLimit(requestFrom('198.51.100.24', { 'x-api-key': 'garbage' }));
+      const response = await checkRateLimit(requestFrom('198.51.100.24', { 'x-api-key': 'bhk_garbage' }));
       assert.equal(response?.status, 401);
     }, () => { called += 1; });
     assert.equal(called, 0, '格式不对时不该消耗一次云库查询');
+  });
+
+  it('非 bhk_ 前缀（网关 sharecode 注入）→ 当匿名放行，不误报 401', async () => {
+    let called = 0;
+    await withFetch([], async () => {
+      const response = await checkRateLimit(requestFrom('198.51.100.27', { 'x-api-key': 'TBE5HLSLE2' }));
+      assert.equal(response, null);
+    }, () => { called += 1; });
+    assert.equal(called, 0, 'sharecode 不该触发云库查询');
   });
 
   it('库里查不到（已吊销/不存在）→ 401', async () => {

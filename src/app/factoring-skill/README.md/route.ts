@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 2. 下载并执行安装器：
 
    \`\`\`bash
-   bash <(curl -fsSL ${origin}/factoring-skill/install.sh) --target agents
+   bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents
    \`\`\`
 
    - \`--target agents\` 装到 \`~/.agents/skills/factoring-hot\`（多个 Agent 共用）
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
 - 安装器只做三件事：创建目录、写入 \`SKILL.md\`、打印结果。不会修改任何其他 Skill，
   不会写 shell 配置文件，不会申请额外权限。
-- 想先审阅再装，可以先读 \`${origin}/factoring-skill/SKILL.md\` 和 \`${origin}/factoring-skill/install.sh\`。
+- 想先审阅再装，可以先读 \`${origin}/factoring-skill/SKILL.md\` 和 \`${origin}/factoring-skill/install\`。
 - 不想装也可以直接用 MCP：\`${origin}/api/mcp\`，或用 REST API：
   \`${origin}/api/v1/agent\`。
 

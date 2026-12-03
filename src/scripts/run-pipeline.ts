@@ -146,6 +146,9 @@ async function runRealtimeRound(includeCluster: boolean): Promise<{ ok: boolean;
     ['充实正文', 'src/scripts/enrich-articles.ts', true],
     ['LLM评分', 'src/scripts/llm-score.ts', false],
     ['状态校准', 'src/scripts/reconcile-selection.ts', false],
+    // 出刊检查：日报/周报/月报到期即生成（isDue 内部判断，未到期零成本）。
+    // 放在实时轮次里，报告就能跟内容一样近实时更新，不再依赖不可靠的 cron。
+    ['出刊检查', 'src/scripts/report-if-due.ts', false],
   ];
   // 全量管线里的第 6 步。实时轮次默认不跑（聚类吃的是当期全部候选，
   // 每 10 分钟重算一次没有意义），由 --cluster-every 按小时级触发。

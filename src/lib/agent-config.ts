@@ -171,4 +171,4 @@ export const CADENCE_TIPS = [
 /** Skill 安装相关的固定文案（页面与 README 共用）。 */
 export const SKILL_PACKAGE_PATH = '/factoring-skill/SKILL.md';
 export const SKILL_README_PATH = '/factoring-skill/README.md';
-export const SKILL_INSTALL_PATH = '/factoring-skill/install.sh';
+export const SKILL_INSTALL_PATH = '/factoring-skill/install';
