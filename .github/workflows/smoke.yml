@@ -78,6 +78,7 @@ jobs:
           echo "--- REST API v1 ---"
           for path in \
             "/api/v1/version" \
+            "/api/v1/status" \
             "/api/v1/items?window=7d&limit=3" \
             "/api/v1/hot-topics?limit=3" \
             "/api/v1/dailies/latest" \
@@ -89,6 +90,18 @@ jobs:
             [ "$code" = "200" ] || FAIL=1
             python3 -c "import sys,json;json.load(open(sys.argv[1]))" "$f" || FAIL=1
           done
+
+          echo "--- AI 状态 ---"
+          python3 - <<'PY' || FAIL=1
+          import json
+          d = json.load(open('/tmp/api_api_v1_status.json'))
+          ai = d.get('ai', {})
+          mode = ai.get('mode')
+          assert mode in ('llm', 'degraded', 'stale'), mode
+          print('ai mode=', mode, '|', ai.get('message'))
+          if mode != 'llm':
+              print('::warning::模型未参与评分：' + str(ai.get('message')))
+          PY
 
           echo "--- MCP 服务端 ---"
           curl -s --max-time 30 -o /tmp/mcp.json -w "mcp_status=%{http_code}\n" \
