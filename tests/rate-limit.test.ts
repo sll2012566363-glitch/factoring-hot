@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
+import { generateApiKey } from '../src/lib/api-keys';
 import {
   DEFAULT_LIMITS,
   checkRateLimit,
@@ -170,5 +171,102 @@ describe('checkRateLimit（跑真实计数器）', () => {
       blocked = await checkRateLimit(bare());
     }
     assert.ok(blocked, '拿不到 IP 也必须计入同一个桶，不能变成无限额');
+  });
+});
+
+describe('checkRateLimit · 带 key 的请求', () => {
+  function requestFrom(ip: string, headers: Record<string, string> = {}): NextRequest {
+    return new NextRequest('https://example.com/api/v1/items', {
+      headers: { 'x-forwarded-for': ip, ...headers },
+    });
+  }
+
+  const VALID_KEY = generateApiKey((size) => Buffer.alloc(size, 0x33)).key;
+
+  /** 把云库校验压成固定结果，避免测试出网。 */
+  async function withFetch<T>(
+    row: unknown[] | null,
+    run: () => Promise<T>,
+    onCall?: () => void
+  ): Promise<T> {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      onCall?.();
+      if (row === null) throw new Error('ECONNRESET');
+      return { ok: true, status: 200, json: async () => row } as unknown as Response;
+    }) as unknown as typeof fetch;
+    try {
+      return await run();
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+
+  it('有效 key 用自己那份额度，且不占同 IP 的匿名额度', async () => {
+    const ip = '198.51.100.21';
+    await withFetch([{ id: 5, label: '客户端', scopes: ['read'], rate_limit: 10 }], async () => {
+      for (let i = 0; i < 10; i++) {
+        assert.equal(await checkRateLimit(requestFrom(ip, { 'x-api-key': VALID_KEY })), null, `第 ${i + 1} 次不该被拦`);
+      }
+      const blocked = await checkRateLimit(requestFrom(ip, { 'x-api-key': VALID_KEY }));
+      assert.equal(blocked?.status, 429);
+      // 同一个 IP 不带 key，走的是另一本账，不该被殃及
+      assert.equal(await checkRateLimit(requestFrom(ip)), null);
+    });
+  });
+
+  it('两把不同的 key 各记各的账', async () => {
+    const ip = '198.51.100.22';
+    let id = 1;
+    // 每次校验换一个 id，模拟两把不同的 key
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      const current = id;
+      id = id === 1 ? 2 : 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: current, label: `k${current}`, scopes: ['read'], rate_limit: 10 }],
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    try {
+      for (let i = 0; i < 10; i++) {
+        await checkRateLimit(requestFrom(ip, { 'x-api-key': VALID_KEY }));
+        await checkRateLimit(requestFrom(ip, { 'x-api-key': VALID_KEY }));
+      }
+      // 两本账都各自打满，各自被拦
+      assert.equal((await checkRateLimit(requestFrom(ip, { 'x-api-key': VALID_KEY })))?.status, 429);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('只有 write 权限的 key 打读接口 → 403，不是 429', async () => {
+    await withFetch([{ id: 9, label: '写入方', scopes: ['write'], rate_limit: null }], async () => {
+      const response = await checkRateLimit(requestFrom('198.51.100.23', { 'x-api-key': VALID_KEY }));
+      assert.equal(response?.status, 403);
+    });
+  });
+
+  it('格式不对 → 401，且不去查库', async () => {
+    let called = 0;
+    await withFetch([], async () => {
+      const response = await checkRateLimit(requestFrom('198.51.100.24', { 'x-api-key': 'garbage' }));
+      assert.equal(response?.status, 401);
+    }, () => { called += 1; });
+    assert.equal(called, 0, '格式不对时不该消耗一次云库查询');
+  });
+
+  it('库里查不到（已吊销/不存在）→ 401', async () => {
+    await withFetch([], async () => {
+      const response = await checkRateLimit(requestFrom('198.51.100.25', { 'x-api-key': VALID_KEY }));
+      assert.equal(response?.status, 401);
+    });
+  });
+
+  it('云库查不通时退回匿名（fail-open）：读接口照常放行，不因为抖动拦住所有人', async () => {
+    await withFetch(null, async () => {
+      assert.equal(await checkRateLimit(requestFrom('198.51.100.26', { 'x-api-key': VALID_KEY })), null);
+    });
   });
 });

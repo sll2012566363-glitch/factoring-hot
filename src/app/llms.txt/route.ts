@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
 
 > 保理（factoring）与供应链金融行业的资讯聚合站：约百个信源每小时抓取，经关键词闸门与五维评分后，
 > 每天 18:00 出日报、每周日 18:00 出周报、每月最后一天 18:00 出月报。匿名只读，无需注册与 API Key。
+> 读接口默认 60 次/分钟/IP；持有站点签发的 API Key 可提到 600 次/分钟并按 key 单独计数（可选，非必需）。
 
 - 版本：${API_VERSION}（schemaVersion 1）
 - 接口前缀：${origin}/api/v1

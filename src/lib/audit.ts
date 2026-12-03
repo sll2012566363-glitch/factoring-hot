@@ -22,6 +22,8 @@ const ACTIONS: Record<string, AuditActionMeta> = {
   admin_set_feedback_status: { label: '处理反馈', tone: 'gold', hint: '管理员操作，记下改前改后与备注' },
   account_delete: { label: '注销账号', tone: 'red', hint: '用户本人发起，个人数据已删除' },
   recovery_claim_admin: { label: '孤儿状态自领管理员', tone: 'red', hint: '站点已无在职管理员时的自助恢复' },
+  admin_create_api_key: { label: '签发密钥', tone: 'gold', hint: '管理员操作，明文只出现一次' },
+  admin_revoke_api_key: { label: '吊销密钥', tone: 'red', hint: '管理员操作，吊销立即生效' },
 };
 
 /** 未知动作原样显示，不要吞成「未知」——审计里出现新动作时必须看得见。 */
@@ -52,6 +54,16 @@ export function describeAuditDetail(action: string, detail: Record<string, unkno
   if (action === 'admin_set_ai_control' && typeof detail.enabled === 'boolean') {
     return detail.enabled ? '已开启' : '已关闭';
   }
+  if (action === 'admin_create_api_key') {
+    const label = readString(detail, 'label');
+    const scopes = Array.isArray(detail.scopes) ? detail.scopes.filter((s) => typeof s === 'string') : [];
+    const scopeText = scopes.length ? `权限：${scopes.map((s) => (s === 'read' ? '读取' : '写入')).join(' + ')}` : '';
+    return [label && `用途：${label}`, scopeText].filter(Boolean).join(' · ');
+  }
+  if (action === 'admin_revoke_api_key') {
+    const label = readString(detail, 'label');
+    return label ? `用途：${label}` : '';
+  }
   if (action === 'admin_set_feedback_status') {
     const from = readString(detail, 'from');
     const to = readString(detail, 'to');
@@ -71,5 +83,6 @@ export function describeAuditTarget(name: string | null, id: string | null, acti
   if (!id) return '—';
   // 反馈的 target_id 是 feedback.id，不是用户 id——不区分会显示成「已注销账号 5…」
   if (action === 'admin_set_feedback_status') return `反馈 #${id}`;
+  if (action === 'admin_create_api_key' || action === 'admin_revoke_api_key') return `密钥 #${id}`;
   return `已注销账号 ${id.slice(0, 6)}…`;
 }

@@ -311,3 +311,62 @@ export async function claimAdminWhenOrphaned(): Promise<string | null> {
   const { error } = await cloud.database.rpc('claim_admin_when_orphaned');
   return error ? describeAdminError(error.message) : null;
 }
+
+// ── API Key 管理 ──
+// 列表与吊销走云库 RPC（函数内 is_admin() 把门，用的是当前登录态）；
+// 签发走服务端路由：明文只在那一刻出现一次，之后库里只有 sha256。
+
+export type ApiKeyRow = {
+  id: number;
+  label: string;
+  key_prefix: string;
+  scopes: string[];
+  rate_limit: number | null;
+  status: string;
+  note: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  call_count: number;
+  revoked_at: string | null;
+};
+
+export async function fetchApiKeys(): Promise<ApiKeyRow[]> {
+  const { data, error } = await cloud.database.rpc('admin_api_keys', { p_limit: 100 });
+  if (error) {
+    console.error('admin_api_keys failed:', error);
+    return [];
+  }
+  return (data as ApiKeyRow[]) || [];
+}
+
+export async function revokeApiKey(id: number): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_revoke_api_key', { p_id: id });
+  if (!error) return null;
+  return describeAdminError(error.message);
+}
+
+export type CreatedApiKey = { id: number; key: string; label: string };
+
+export async function createApiKey(
+  input: { label: string; scopes: string[]; rateLimit?: number | null; note?: string },
+  accessToken: string | null | undefined
+): Promise<{ created?: CreatedApiKey; error?: string }> {
+  try {
+    const response = await fetch('/api/admin/api-keys', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify(input),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      return { error: (data as { error?: string } | null)?.error || `签发失败（${response.status}）` };
+    }
+    const payload = data as { id: number; key: string; label: string };
+    return { created: { id: payload.id, key: payload.key, label: payload.label } };
+  } catch {
+    return { error: '网络异常，未能完成签发' };
+  }
+}

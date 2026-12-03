@@ -119,6 +119,28 @@ jobs:
           # 上游对无效 token 的具体状态码可能变（401/403），但绝不能是 200。
           [ "$code" != "200" ] || FAIL=1
 
+          echo "--- 签发密钥接口必须登录 ---"
+          code=$(curl -s -o /tmp/key_anon.json -w "%{http_code}" --max-time 30 \
+            -X POST "$BASE/api/admin/api-keys" -H 'content-type: application/json' \
+            -d '{"label":"smoke","scopes":["read"]}')
+          echo "api-keys（无 token）状态=$code"
+          [ "$code" = "401" ] || FAIL=1
+          # 明文密钥绝不能出现在响应里
+          grep -q 'bhk_' /tmp/key_anon.json && FAIL=1 || true
+
+          echo "--- 写接口默认关闭 ---"
+          code=$(curl -s -o /tmp/write_anon.json -w "%{http_code}" --max-time 30 \
+            -X POST "$BASE/api/articles" -H 'content-type: application/json' -d '{}')
+          echo "articles POST（无 key）状态=$code"
+          [ "$code" = "401" ] || FAIL=1
+
+          code=$(curl -s -o /tmp/write_bad.json -w "%{http_code}" --max-time 30 \
+            -X POST "$BASE/api/articles" -H 'content-type: application/json' \
+            -H 'authorization: Bearer garbage-key' -d '{}')
+          echo "articles POST（垃圾 key）状态=$code"
+          # 格式不对必须在查库之前就被拒
+          [ "$code" = "401" ] || FAIL=1
+
           echo "--- 云库 RPC 门禁（只验匿名进不去） ---"
           # 云库的 RPC 授权给了 anon（代理对已登录用户也用 anon 角色），
           # 真正的那道门在函数体内。所以这里不能验 HTTP 状态是不是 401，

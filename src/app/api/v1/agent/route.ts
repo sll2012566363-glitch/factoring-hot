@@ -39,6 +39,11 @@ export async function GET(request: NextRequest) {
 站点：${origin}
 接口前缀：${origin}/api/v1
 
+> 读接口一直可以匿名调用，不需要任何凭据。若调用量较大，可向站点管理员申请一把 API Key：
+> 带上它之后按 key 单独计数、额度更高（默认 600 次/分钟），不再与同 IP 的其他调用方挤同一份额度。
+> 用法：请求头加 \`x-api-key: bhk_xxxxxxxx_...\` 或 \`Authorization: Bearer bhk_xxxxxxxx_...\`。
+> 没有 key 也能正常用，只是额度是匿名的 60 次/分钟。
+
 ## 这是什么
 
 保理（factoring）与供应链金融行业的资讯聚合站。约百个信源（监管机构、地方金融管理局、

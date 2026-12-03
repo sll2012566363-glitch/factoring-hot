@@ -17,7 +17,7 @@ const supabase = createClient(
  * intentionally excluded: WeChat exposes no stable public account feed.
  */
 export async function POST(request: NextRequest) {
-  const authError = requireInternalApiKey(request);
+  const authError = await requireInternalApiKey(request);
   if (authError) return authError;
 
   try {

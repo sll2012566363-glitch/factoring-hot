@@ -10,6 +10,7 @@ import {
   Coins,
   Eye,
   Heart,
+  KeyRound,
   MessageSquare,
   RefreshCw,
   ScrollText,
@@ -28,6 +29,10 @@ import {
   fetchAdminUsersPage,
   fetchAiControlRows,
   claimAdminWhenOrphaned,
+  createApiKey,
+  fetchApiKeys,
+  revokeApiKey,
+  type ApiKeyRow,
   setAiControl,
   setFeedbackStatus,
   setUserRole,
@@ -37,6 +42,7 @@ import {
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
 import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
+import { KEY_SCOPES, describeKeyStatus, describeScopes, maskApiKey, SCOPE_LABELS, type ApiKeyScope } from '@/lib/api-keys';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZES,
@@ -58,7 +64,7 @@ import {
 import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser, AuditLogRow } from '@/lib/cloud';
 import type { AiUsagePayload } from '@/lib/ai-usage';
 
-type Tab = 'overview' | 'users' | 'content' | 'ai' | 'feedback' | 'audit';
+type Tab = 'overview' | 'users' | 'content' | 'ai' | 'feedback' | 'audit' | 'keys';
 type FeedbackFilter = 'all' | 'open' | 'handled' | 'ignored';
 
 const PURPOSE_LABELS: Record<string, string> = {
@@ -140,6 +146,12 @@ export default function AdminPage() {
   const [userQuery, setUserQuery] = useState('');
   const [userSearchDraft, setUserSearchDraft] = useState('');
   const [usersLoading, setUsersLoading] = useState(false);
+  const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
+  const [keysLoading, setKeysLoading] = useState(false);
+  const [keysMessage, setKeysMessage] = useState('');
+  const [keyForm, setKeyForm] = useState({ label: '', scopes: ['read'] as string[], rateLimit: '', note: '' });
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [freshKey, setFreshKey] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -296,6 +308,64 @@ export default function AdminPage() {
     await loadUsers(userPage, userQuery);
   }
 
+  const loadApiKeys = useCallback(async () => {
+    if (!isAdmin) return;
+    setKeysLoading(true);
+    setApiKeys(await fetchApiKeys());
+    setKeysLoading(false);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (tab === 'keys') void loadApiKeys();
+  }, [tab, loadApiKeys]);
+
+  async function issueKey() {
+    setKeysMessage('');
+    setFreshKey(null);
+    if (!keyForm.label.trim()) {
+      setKeysMessage('先填一个用途，方便以后知道这把 key 是给谁用的');
+      return;
+    }
+    if (keyForm.scopes.length === 0) {
+      setKeysMessage('至少要选一个权限范围');
+      return;
+    }
+    setKeyBusy(true);
+    const result = await createApiKey(
+      {
+        label: keyForm.label.trim(),
+        scopes: keyForm.scopes,
+        rateLimit: keyForm.rateLimit.trim() === '' ? null : Number(keyForm.rateLimit),
+        note: keyForm.note.trim(),
+      },
+      accessToken
+    );
+    setKeyBusy(false);
+    if (result.error) {
+      setKeysMessage(result.error);
+      return;
+    }
+    // 明文只在这里出现一次，刷新后就只剩哈希了
+    setFreshKey(result.created?.key || null);
+    setKeysMessage(`已签发「${result.created?.label}」。这串密钥只显示这一次，请现在复制走。`);
+    setKeyForm({ label: '', scopes: ['read'], rateLimit: '', note: '' });
+    await loadApiKeys();
+  }
+
+  async function revokeKey(row: ApiKeyRow) {
+    if (!window.confirm(`吊销「${row.label}」后，正在用它的调用方会立刻开始收到 401。确定吊销？`)) return;
+    setKeysMessage('');
+    setKeyBusy(true);
+    const error = await revokeApiKey(row.id);
+    setKeyBusy(false);
+    if (error) {
+      setKeysMessage(error);
+      return;
+    }
+    setKeysMessage(`已吊销「${row.label}」`);
+    await loadApiKeys();
+  }
+
   async function tryRecovery() {
     setRecoveryBusy(true);
     setRecoveryMessage('');
@@ -395,6 +465,9 @@ export default function AdminPage() {
               <button type="button" className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>
                 <ScrollText size={14} /> 审计
               </button>
+              <button type="button" className={tab === 'keys' ? 'active' : ''} onClick={() => setTab('keys')}>
+                <KeyRound size={14} /> 密钥
+              </button>
             </div>
             <button
               type="button"
@@ -404,6 +477,7 @@ export default function AdminPage() {
                 void loadUsers(userPage, userQuery);
                 if (tab === 'ai') void loadAiUsage();
                 if (tab === 'feedback') void loadFeedbacks();
+                if (tab === 'keys') void loadApiKeys();
               }}
               disabled={loading || aiLoading || feedbackLoading || usersLoading}
             >
@@ -1063,6 +1137,162 @@ export default function AdminPage() {
                 <p>
                   每次改状态都会写一条审计（admin_set_feedback_status），记下改前、改后和备注。
                   备注可以为空；填了就会一直显示在内容下方，下次再改状态时输入框里带出原备注。
+                </p>
+              </div>
+            </section>
+          )}
+
+          {tab === 'keys' && (
+            <section className="admin-block">
+              <div className="admin-block-head">
+                <div><span className="rail-kicker">API keys</span><h2>调用密钥</h2></div>
+                <span className="admin-block-note">
+                  {keysLoading ? '读取中…' : `${apiKeys.filter((row) => row.status === 'active').length} 把有效`}
+                </span>
+              </div>
+
+              <p className="feedback-intro">
+                读接口本来就是匿名开放的。带一把有效 key 的请求会按 key 单独计数，额度升到这把 key
+                自己的上限——这是给有正式调用方的情况准备的。写接口则必须带 key 且要有写入权限。
+                明文只在签发那一刻出现一次，库里只存 sha256，事后取不回来，只能吊销重签。
+              </p>
+
+              <div className="key-create">
+                <div className="key-create-row">
+                  <label>
+                    <span>用途</span>
+                    <input
+                      type="text"
+                      value={keyForm.label}
+                      placeholder="例如：抓取管线 / 某客户端"
+                      onChange={(event) => setKeyForm({ ...keyForm, label: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span>额度（次/分钟，留空用默认）</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={600}
+                      value={keyForm.rateLimit}
+                      placeholder="600"
+                      onChange={(event) => setKeyForm({ ...keyForm, rateLimit: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span>权限</span>
+                    <span className="key-scope-list">
+                      {KEY_SCOPES.map((scope) => (
+                        <span key={scope} className="key-scope-item">
+                          <input
+                            type="checkbox"
+                            checked={keyForm.scopes.includes(scope)}
+                            onChange={(event) => {
+                              const next = event.target.checked
+                                ? [...keyForm.scopes, scope as ApiKeyScope]
+                                : keyForm.scopes.filter((item) => item !== scope);
+                              setKeyForm({ ...keyForm, scopes: next });
+                            }}
+                          />
+                          {SCOPE_LABELS[scope]}
+                        </span>
+                      ))}
+                    </span>
+                  </label>
+                </div>
+                <div className="key-create-row">
+                  <label className="key-note-field">
+                    <span>备注（可选）</span>
+                    <input
+                      type="text"
+                      value={keyForm.note}
+                      placeholder="到期时间、负责人等"
+                      onChange={(event) => setKeyForm({ ...keyForm, note: event.target.value })}
+                    />
+                  </label>
+                  <button type="button" className="admin-mini" onClick={() => void issueKey()} disabled={keyBusy}>
+                    {keyBusy ? '处理中…' : '签发新密钥'}
+                  </button>
+                </div>
+              </div>
+
+              {keysMessage && <p className="auth-info">{keysMessage}</p>}
+
+              {freshKey && (
+                <div className="key-fresh">
+                  <h3>这串密钥只显示这一次</h3>
+                  <code>{freshKey}</code>
+                  <button
+                    type="button"
+                    className="admin-mini"
+                    onClick={() => { void navigator.clipboard?.writeText(freshKey); }}
+                  >
+                    复制
+                  </button>
+                  <p>关掉或刷新这个页面后就只剩哈希了。丢了只能吊销重签，找不回来。</p>
+                </div>
+              )}
+
+              {apiKeys.length === 0 ? (
+                <p className="account-empty-text">
+                  还没有签发过密钥。抓取管线目前用的是环境变量里的主密钥。
+                </p>
+              ) : (
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>用途</th><th>密钥</th><th>权限</th><th>额度</th>
+                        <th>状态</th><th>调用</th><th>最近使用</th><th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {apiKeys.map((row) => {
+                        const meta = describeKeyStatus(row.status);
+                        return (
+                          <tr key={row.id}>
+                            <td>
+                              <strong>{row.label}</strong>
+                              {row.note && <small>{row.note}</small>}
+                            </td>
+                            <td><code className="key-mask">{maskApiKey(row.key_prefix)}</code></td>
+                            <td>{describeScopes(row.scopes)}</td>
+                            <td>{row.rate_limit ? `${row.rate_limit}/分` : '默认'}</td>
+                            <td><span className={`audit-tone is-${meta.tone}`}>{meta.label}</span></td>
+                            <td>{formatNumber(row.call_count)}</td>
+                            <td>{formatTime(row.last_used_at)}</td>
+                            <td>
+                              {row.status === 'active' ? (
+                                <button
+                                  type="button"
+                                  className="admin-mini is-danger"
+                                  disabled={keyBusy}
+                                  onClick={() => void revokeKey(row)}
+                                >
+                                  吊销
+                                </button>
+                              ) : (
+                                <span className="admin-block-note">{formatTime(row.revoked_at)}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="admin-permission-note">
+                <h3>这把钥匙能开哪些门</h3>
+                <p>读接口：带 key 就按 key 计数并提额；不带还是匿名那一档，内容完全一样，只是额度低。</p>
+                <p>
+                  写接口（抓取、生成报告、微信导入）：必须带 key 且要有写入权限。
+                  环境变量里的 API_KEY 仍可当主密钥用；签发好正式 key 后可以从 Vercel 删掉它。
+                </p>
+                <p>
+                  吊销立即生效——每次请求都真查一次密钥库，不做缓存。
+                  代价是密钥库短暂不可用时写接口返回 503 而不是放行：宁可停摆，也不能让未授权写入溜进去。
                 </p>
               </div>
             </section>

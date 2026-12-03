@@ -99,6 +99,8 @@ export function rateLimitPayload(scope: RateLimitScope, limit: number): {
 // 后端的强弱要如实写在文档里：没配 Redis 时它不是全局限流。
 
 import { NextRequest, NextResponse } from 'next/server';
+import { hasScope } from './api-keys';
+import { callerBucket, lookupApiKey } from './api-key-verify';
 
 interface RateEntry {
   count: number;
@@ -168,6 +170,29 @@ function rateLimitResponse(scope: RateLimitScope, limit: number): NextResponse {
   });
 }
 
+function invalidKeyResponse(outcome: 'invalid' | 'rejected'): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        outcome === 'invalid'
+          ? 'API Key 格式不对：应为 bhk_<8位前缀>_<32位密钥>。'
+          : 'API Key 无效或已吊销。',
+      code: outcome === 'invalid' ? 'invalid_key_format' : 'key_rejected',
+    },
+    { status: 401, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+function scopeDeniedResponse(label: string): NextResponse {
+  return NextResponse.json(
+    {
+      error: `这把 API Key（${label || '未命名'}）没有 read 权限，不能调用读接口。`,
+      code: 'scope_denied',
+    },
+    { status: 403, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
 /** 某份预算当前是多少次/分钟。给响应头和文档用，保证说的是同一个数。 */
 export function rateLimitFor(scope: RateLimitScope): number {
   return rateLimits[scope];
@@ -187,12 +212,27 @@ export async function checkRateLimit(
   opts: { scope?: RateLimitScope } = {}
 ): Promise<NextResponse | null> {
   const scope: RateLimitScope = opts.scope || 'api';
-  const limit = rateLimits[scope];
   const ip = getClientIP(request);
+
+  // 带了 key 就按 key 记账并按 key 的额度放行；没带才按 IP。
+  // 这一步只对「主动带 key 的请求」查库，匿名流量一次额外查询都没有。
+  const lookup = await lookupApiKey(request);
+  if (lookup.outcome === 'invalid' || lookup.outcome === 'rejected') {
+    return invalidKeyResponse(lookup.outcome);
+  }
+  if (lookup.outcome === 'unavailable') {
+    // fail-open：读接口提额是加分项，不能因为云库抖一下就变成「全站 429/401」。
+    // （写接口的方向相反，那边自己会 fail-closed。）
+  }
+  if (lookup.outcome === 'verified' && !hasScope(lookup.scopes, 'read')) {
+    return scopeDeniedResponse(lookup.label);
+  }
+  const bucket = callerBucket(lookup, ip);
+  const limit = bucket.limit ?? rateLimitFor(scope);
 
   // 跨实例优先走 Redis；读不到（没配/超时/报错）就退回进程内计数。
   // 这里刻意 fail-open 的方向：Redis 挂了是「限流变弱」，不是「全站 503」。
-  const redisCount = await redisRateIncrement(scope, ip);
+  const redisCount = await redisRateIncrement(scope, bucket.identity);
   if (redisCount !== null) {
     return isOverLimit(redisCount, limit) ? rateLimitResponse(scope, limit) : null;
   }
@@ -203,7 +243,7 @@ export async function checkRateLimit(
       if (now - value.windowStart > WINDOW_MS) rateMap.delete(key);
     }
   }
-  const key = `${scope}:${ip}`;
+  const key = `${scope}:${bucket.identity}`;
   const entry = rateMap.get(key);
 
   if (!entry || now - entry.windowStart > WINDOW_MS) {

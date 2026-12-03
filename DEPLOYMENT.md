@@ -134,6 +134,7 @@ npm run report -- monthly 2026 7
 | `20261204_feedback.sql` | `feedback` 补 `status` / `handled_at` / `admin_note` 三列，建 `admin_feedbacks()` 与 `admin_set_feedback_status()` | 后台「反馈」Tab 空表且改不了状态（函数不存在会直接报错） |
 | `20261204_admin_recovery.sql` | 建 `claim_admin_when_orphaned()`：只有在职管理员为 0 时才允许当前登录账号自领管理员 | 锁死后台的恢复按钮点了报「函数不存在」，只能用下面的 SQL 手工救 |
 | `20261204_admin_users_page.sql` | 建 `admin_users_page(p_limit, p_offset, p_search)`：服务端分页 + 搜索 + 总数 | 后台「用户」页空白（函数不存在），分页与搜索都不可用 |
+| `20261204_api_keys.sql` | 建 `api_keys` 表与 `verify_api_key()` / `admin_api_keys()` / `admin_create_api_key()` / `admin_revoke_api_key()` | 后台「密钥」页读不到也签发不了；带 key 的请求一律失效 |
 
 该文件是记录而非可整段执行的脚本——云库工具一次只接受一条语句。
 
@@ -183,6 +184,30 @@ npm run report -- monthly 2026 7
 这不是应用代码能替代的。
 
 Redis 读不到（没配/超时/报错）时按 fail-open 处理：限流变弱，而不是全站 503。
+
+---
+
+## 🔑 API Key
+
+写接口原来只有一把 env `API_KEY`（万能钥匙：分不清谁在调、泄露了只能全区改环境变量）。
+现在多了一层库里的密钥，两代并存：
+
+| 场景 | 要不要 key | 额度 / 权限 |
+|------|-----------|-------------|
+| 读接口（`/api/v1/*`、`/api/public/*`、`/feed/*`） | 可选 | 不带：按 IP 60（feed 120）；带：按 key 单独计数，默认顶格 600 |
+| 写接口（`/api/articles` POST、`/api/fetch`、`/api/report`、`/api/monthly`、微信导入） | 必须 | 需要 `write` 权限；`read` 权限的 key 会拿到 403 |
+| env `API_KEY` | —— | 仍是主密钥，读写都放行。日志签发好正式 key 后可以从 Vercel 删掉 |
+
+在后台「密钥」页签发：填用途、勾权限、可定额度。**明文只显示一次**，库里只存 sha256，
+事后取不回来——丢了就吊销重签。列表里只看得到 `bhk_1a2b3c4d_••••••`。
+
+调用方式两种都认：`Authorization: Bearer <key>` 或 `x-api-key: <key>`。
+
+### 吊销与故障的方向（别改反了）
+
+- 吊销**立即生效**：每次请求都真查一次密钥库，不做缓存。
+- 读接口：密钥库查不通 → **退回匿名**（fail-open）。提额是加分项，不能因为抖动把所有人拦死。
+- 写接口：密钥库查不通 → **503**（fail-closed）。无法确认身份时放行，等于写接口敞开。
 
 ---
 
