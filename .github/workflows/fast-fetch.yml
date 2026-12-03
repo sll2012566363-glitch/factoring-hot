@@ -52,7 +52,11 @@ jobs:
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
         # --cluster-every 6：每 6 轮（约 1 小时）补一次事件聚类，
         # 顶替原先每小时一次的 fetch.yml 全量任务。
-        run: npx tsx src/scripts/run-pipeline.ts --realtime --loop 32 --interval 600 --cluster-every 6
+        # --max-minutes 280：墙钟预算。单轮抓取偶发变慢会走「立即下一轮」
+        # 分支，光靠轮数封不住总时长；而 job 一旦撞上 timeout-minutes，
+        # 后面的自触发步骤就不会执行，链条正好断在最需要它的地方。
+        # 280 分钟 + 审计 + 自触发 ≈ 285，距 350 上限留 65 分钟余量。
+        run: npx tsx src/scripts/run-pipeline.ts --realtime --loop 30 --interval 600 --cluster-every 6 --max-minutes 280
 
       - name: Audit source full-text quality
         if: always()

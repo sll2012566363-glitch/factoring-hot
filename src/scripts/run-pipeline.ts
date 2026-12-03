@@ -204,11 +204,24 @@ async function main() {
     // 间隔按「轮次起点到下一次起点」算，抓取耗时不会把节奏越拖越慢。
     const intervalSec = Math.max(60, Number(argValue('--interval')) || 600);
     const clusterEvery = Math.max(0, Number(argValue('--cluster-every')) || 0);
+    // 墙钟上限：循环到点就收工，留出后续步骤（审计、自触发）的时间。
+    // 只看 cycles 是不够的——单轮抓取偶发变慢会走「立即下一轮」分支，
+    // 32 轮累加可能顶到 job 超时，而 job 一超时剩余步骤全不执行，
+    // 自触发那步也就不会跑，链条直接断在这里。0 = 不限。
+    const maxMinutes = Math.max(0, Number(argValue('--max-minutes')) || 0);
+    const loopStart = Date.now();
 
     let okRounds = 0;
     let badRounds = 0;
 
     for (let round = 1; round <= cycles; round++) {
+      if (maxMinutes > 0 && round > 1) {
+        const spentMin = (Date.now() - loopStart) / 60_000;
+        if (spentMin >= maxMinutes) {
+          console.log(`\n⏱  已达墙钟上限 ${maxMinutes} 分钟（已跑 ${round - 1} 轮），收工让后续步骤得以执行`);
+          break;
+        }
+      }
       const roundStart = Date.now();
       if (cycles > 1) {
         console.log(`\n${'#'.repeat(52)}`);
@@ -237,6 +250,16 @@ async function main() {
       if (round < cycles) {
         const elapsedSec = (Date.now() - roundStart) / 1000;
         const waitSec = intervalSec - elapsedSec;
+        // 等待会吃掉预算：剩下的墙钟时间不够再跑一轮，就别白等了，
+        // 把时间留给自触发步骤。
+        const remainingSec = maxMinutes > 0
+          ? maxMinutes * 60 - (Date.now() - loopStart) / 1000
+          : Number.POSITIVE_INFINITY;
+        const roundBudgetSec = elapsedSec + 60; // 按本轮耗时估下一轮成本，留 60s 余量
+        if (waitSec > 0 && remainingSec < waitSec + roundBudgetSec) {
+          console.log(`\n⏱  剩余墙钟 ${Math.round(remainingSec / 60)} 分钟不够再跑一轮，收工`);
+          break;
+        }
         if (waitSec > 0) {
           console.log(`\n⏳ 下一轮在 ${Math.round(waitSec)}s 后开始（周期 ${intervalSec}s）`);
           await sleep(waitSec * 1000);
