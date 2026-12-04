@@ -46,6 +46,7 @@ import {
   type FeedbackRow,
 } from '@/lib/account';
 import { fetchAiUsage } from '@/lib/ai-console';
+import { adminRequest } from '@/lib/admin-fetch';
 import {
   AI_PROVIDERS,
   maskSecret,
@@ -257,18 +258,15 @@ export default function AdminPage() {
 
   const loadAiUsage = useCallback(async () => {
     if (!isAdmin) return;
-    // 登录态刚恢复时 accessToken 可能还没就位：这时别静默 return，
-    // 否则面板会一直白着、看起来像坏了。给一句可操作的话。
-    if (!accessToken) {
-      setAiUsage(null);
-      setAiError('当前登录态还没拿到访问凭证，请刷新页面或重新登录后再试');
-      return;
-    }
+    // 这里不再按 accessToken 早退：token 由 adminRequest 现取，React 里这份
+    // 快照可能已经过期（详见 lib/admin-fetch.ts）。真没凭证时它会给出提示。
     setAiLoading(true);
     setAiError('');
     const [result, controls] = await Promise.all([
-      fetchAiUsage(accessToken, days),
-      fetchAiControlRows(),
+      fetchAiUsage(accessToken ?? '', days),
+      // 开关列表走浏览器端 SDK，与上面的服务端聚合互不影响：
+      // 一边失败不该把另一边也拖成空白。
+      fetchAiControlRows().catch(() => [] as AiControlRow[]),
     ]);
     setAiControls(controls);
     if (result.ok) setAiUsage(result.payload);
@@ -376,14 +374,19 @@ export default function AdminPage() {
   }, [tab, loadAiModels]);
 
   const loadSourcesHealth = useCallback(async () => {
-    if (!isAdmin || !accessToken) return;
+    // 不在这里判 accessToken：token 由 adminRequest 现取（缓存的那份可能已被
+    // SDK 续期轮换掉），这里只判权限，免得登录态刚恢复时面板一直白着。
+    if (!isAdmin) return;
     setSourcesLoading(true);
     setSourcesError('');
     try {
-      const response = await fetch('/api/admin/sources-health', {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
+      const result = await adminRequest('/api/admin/sources-health');
+      if (!result.ok) {
+        setSourcesHealth(null);
+        setSourcesError(result.message);
+        return;
+      }
+      const { response } = result;
       const body = (await response.json().catch(() => null)) as SourcesHealth & { error?: string };
       if (!response.ok) {
         setSourcesHealth(null);
@@ -397,7 +400,7 @@ export default function AdminPage() {
     } finally {
       setSourcesLoading(false);
     }
-  }, [isAdmin, accessToken]);
+  }, [isAdmin]);
 
   /**
    * 恢复一个被自动暂停的信源。
@@ -405,15 +408,19 @@ export default function AdminPage() {
    */
   const resumeSource = useCallback(
     async (id: string, name: string) => {
-      if (!accessToken) return;
       setSourcesBusy(id);
       setSourcesMessage('');
       try {
-        const response = await fetch('/api/admin/sources-health', {
+        const result = await adminRequest('/api/admin/sources-health', {
           method: 'POST',
-          headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ action: 'resume', id }),
         });
+        if (!result.ok) {
+          setSourcesMessage(result.message);
+          return;
+        }
+        const { response } = result;
         const body = (await response.json().catch(() => null)) as { error?: string } | null;
         if (!response.ok) {
           setSourcesMessage(body?.error || `恢复失败（HTTP ${response.status}）`);
@@ -427,7 +434,7 @@ export default function AdminPage() {
         setSourcesBusy(null);
       }
     },
-    [accessToken, loadSourcesHealth]
+    [loadSourcesHealth]
   );
 
   useEffect(() => {

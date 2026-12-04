@@ -5,13 +5,25 @@ import { cloudConfig } from '@/lib/cloud-config';
  * 服务端管理员校验。
  *
  * 站点有两套数据库，身份与数据是分开的：谁是谁（profiles / role）在 WorkBuddy 云库，
- * AI 记账（ai_calls）在内容库 Supabase。云库的 RLS 函数 is_admin() 无法跨库调用，
- * 所以「内容库里的数据只有管理员能看」这件事，只能在服务端路由里自己判。
+ * 内容与管线在 Supabase。云库的 RLS 函数 is_admin() 无法跨库调用，所以
+ * 「内容库里的数据只有管理员能看」这件事，只能在服务端路由里自己判。
  *
- * 判法不能信浏览器传来的 user_id —— 那是可以随便填的。只认调用者自己的 access token：
- *   1. 拿 token 问云库「你是谁」（/v1/user/me），得到 sub；
- *   2. 再用同一个 token 读 profiles 里这一行（RLS 只放行本人），要求 role=admin 且 status=active。
- * 两步都在服务端完成，响应里不出现任何 token。
+ * 判法不能信浏览器传来的 user_id —— 那是可以随便填的。只认调用者自己的 access token。
+ *
+ * ── 为什么不直接问 /auth/v1/user/me ───────────────────────────────────────
+ *
+ * 这条路上踩过两个坑，都指向同一个结论：别自己拼 user id。
+ *
+ * 1. `/user/me` 返回的是 **TCB 原始 user 对象**，`sub` 是上游 uid；
+ *    而库里的 `profiles.user_id` 写的是 `public.current_uid()`（即 `auth.uid()`，
+ *    形如 `wb:xxxx` 的带前缀 id）。两者形态不一致时，按 sub 去查 profiles
+ *    必然查不到本人，报出来的却是「账号资料尚未建立 / 登录失效」，
+ *    真正的原因完全看不出来。
+ * 2. 云库的 access token 会被 SDK 在后台续期轮换，旧票当场失效。
+ *
+ * 所以改成一个 `whoami()` 函数（SECURITY DEFINER，只读 `auth.uid()`，不接受任何参数）：
+ * 让库自己回答「这个 token 是谁、什么角色」。id 天然与 profiles 同源，
+ * 不存在格式对不上的可能；token 无效时 PostgREST 直接 401，也顺带完成了验票。
  */
 
 const REQUEST_TIMEOUT_MS = 8000;
@@ -30,77 +42,90 @@ function readBearer(request: NextRequest): string {
   return header.slice(7).trim();
 }
 
-async function cloudGet(path: string, token: string): Promise<Response> {
-  return fetch(`${cloudConfig.endpoint}${path}`, {
+type WhoAmIRow = { user_id: string; role: string; status: string };
+
+async function whoami(token: string): Promise<Response> {
+  return fetch(`${cloudConfig.endpoint}/.cloud/database/rest/rpc/whoami`, {
+    method: 'POST',
     headers: {
       'x-wb-webapp-access-key': cloudConfig.publishableKey,
       authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
     },
+    body: '{}',
     cache: 'no-store',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 }
 
-/** CloudUser 的 id 在 sub 字段，SDK 的 parseUser 认的也是 sub / uid。 */
-function readUserId(payload: unknown): string {
-  if (!payload || typeof payload !== 'object') return '';
-  const raw = payload as Record<string, unknown>;
-  if (raw.is_anonymous === true) return '';
-  for (const key of ['sub', 'uid', 'id', 'user_id']) {
-    const value = raw[key];
-    if (typeof value === 'string' && value) return value;
+/**
+ * 从失败响应里判断原因。
+ *
+ * 云库对「票过期」回 invalid_grant（措辞 `the session is invalid, expired or
+ * issued for another client`），完全没带票才回 `authorization not found`。
+ * 两者对人的处置不同：前者刷新页面就会被 SDK 换新票，后者是没登录。
+ * 混成一句「请重新登录」只会让人反复重登——这个坑已经踩过一次。
+ */
+function describeAuthFailure(body: unknown): { code: string; message: string } {
+  const text = JSON.stringify(body ?? '');
+  if (text.includes('invalid_grant') || text.includes('invalid, expired')) {
+    return {
+      code: 'token_stale',
+      message: '登录凭证已过期（云库在后台续期后旧票会失效）。刷新一次页面即可自动换新票，不必重新登录。',
+    };
   }
-  return '';
+  if (text.includes('authorization not found')) {
+    return { code: 'unauthenticated', message: '还没有登录，请先登录管理员账号' };
+  }
+  return { code: 'unauthenticated', message: '登录状态已失效，请重新登录' };
 }
-
-type ProfileRow = { user_id: string; role: string; status: string };
 
 export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuardResult> {
   const token = readBearer(request);
   if (!token) return deny(401, 'unauthenticated', '需要登录后访问');
 
-  let userId = '';
+  let rows: WhoAmIRow[] | null = null;
   try {
-    const me = await cloudGet('/.cloud/auth/v1/user/me', token);
-    if (!me.ok) {
-      // 区分「真的没登录」和「网关/平台故障」：
-      // 站点发布链接失效时，云网关会先返回一张 HTML 的「链接不完整」页（403），
-      // 那不是 token 过期。若照旧报「登录状态已失效」，管理员会被误导去反复重登，
-      // 而真正的原因是应用本身没在线——所以先看响应类型，HTML 一律按上游故障处理。
-      const contentType = (me.headers.get('content-type') || '').toLowerCase();
-      const isJson = contentType.includes('application/json');
-      if (!isJson) {
+    const res = await whoami(token);
+    if (!res.ok) {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        // 站点发布链接失效时网关会先回一张 HTML 的「链接不完整」页，
+        // 那不是 token 过期，别误导管理员去反复重登。
         return deny(502, 'identity_unavailable', '身份服务暂时不可用（网关返回了非 JSON 响应），请稍后重试');
       }
-      // 401 说明 token 过期或无效；其余状态是上游故障，不该冒充成「无权限」。
-      if (me.status === 401 || me.status === 403) {
-        return deny(401, 'unauthenticated', '登录状态已失效，请重新登录');
+      const body = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) {
+        const described = describeAuthFailure(body);
+        console.warn(`[admin-guard] 身份校验被拒：HTTP ${res.status} ${described.code}`);
+        return deny(401, described.code, described.message);
       }
+      if (res.status === 404) {
+        // whoami 还没建出来（老部署）：说明是发布版本与库不一致，不是用户的问题。
+        console.error('[admin-guard] whoami() 不存在，云库缺少该函数');
+        return deny(503, 'guard_not_ready', '后台校验函数尚未部署完成，请稍后再试或联系站点负责人');
+      }
+      console.warn(`[admin-guard] whoami 异常：HTTP ${res.status}`);
       return deny(502, 'identity_unavailable', '暂时无法确认登录身份，请稍后重试');
     }
-    userId = readUserId(await me.json().catch(() => null));
+    rows = (await res.json().catch(() => null)) as WhoAmIRow[] | null;
   } catch {
     return deny(502, 'identity_unavailable', '暂时无法确认登录身份，请稍后重试');
   }
 
-  if (!userId) return deny(401, 'unauthenticated', '登录状态已失效，请重新登录');
-
-  try {
-    // RLS 只放行本人这一行，等价于服务端的「以本人身份自读」，不构成越权面。
-    const res = await cloudGet(
-      `/.cloud/database/rest/profiles?select=user_id,role,status&user_id=eq.${encodeURIComponent(userId)}`,
-      token
+  const profile = Array.isArray(rows) ? rows[0] : null;
+  if (!profile) {
+    // 票有效但库里没有这一行：要么还没建档案（ensure_profile 没跑成功），
+    // 要么是游客会话。让用户去「重新登录」是没用的，得说清是缺档案。
+    return deny(
+      403,
+      'no_profile',
+      '登录有效，但账号档案还没建立。请刷新页面让它自动创建；仍不行请联系站点负责人。'
     );
-    if (!res.ok) return deny(502, 'profile_unavailable', '暂时无法读取账号资料，请稍后重试');
-    const rows = (await res.json().catch(() => null)) as ProfileRow[] | null;
-    const profile = Array.isArray(rows) ? rows[0] : null;
-    if (!profile) return deny(403, 'no_profile', '账号资料尚未建立，请重新登录后再试');
-    if (profile.role !== 'admin' || profile.status !== 'active') {
-      return deny(403, 'not_admin', '当前账号没有管理员权限');
-    }
-  } catch {
-    return deny(502, 'profile_unavailable', '暂时无法读取账号资料，请稍后重试');
+  }
+  if (profile.role !== 'admin' || profile.status !== 'active') {
+    return deny(403, 'not_admin', '当前账号没有管理员权限');
   }
 
-  return { ok: true, userId };
+  return { ok: true, userId: profile.user_id };
 }

@@ -1,4 +1,5 @@
 import { describeAdminError } from '@/lib/admin-errors';
+import { adminRequest } from '@/lib/admin-fetch';
 import { cloud } from '@/lib/cloud';
 import type { AiModelRow } from '@/lib/ai-models';
 import type {
@@ -433,31 +434,29 @@ export type AiConnectTest =
 
 export async function testAiModel(
   input: { id?: number; provider?: string; baseUrl?: string; model?: string; apiKey?: string },
-  accessToken: string | null | undefined
+  // 参数保留只为兼容既有调用点：token 由 adminRequest 现取（见 lib/admin-fetch.ts），
+  // 缓存的那一份可能已经被 SDK 的续期轮换掉了。
+  _accessToken?: string | null
 ): Promise<AiConnectTest> {
-  try {
-    const response = await fetch('/api/admin/ai-models/test', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
-      },
-      body: JSON.stringify(input),
-    });
-    const data = (await response.json().catch(() => null)) as
-      | { ok?: boolean; latencyMs?: number; model?: string; sample?: string; error?: string }
-      | null;
-    if (!response.ok) {
-      return { ok: false, status: response.status, error: data?.error || `测试失败（${response.status}）` };
-    }
-    return {
-      ok: true,
-      status: 200,
-      latencyMs: data?.latencyMs ?? 0,
-      model: data?.model ?? input.model ?? '',
-      sample: data?.sample ?? '',
-    };
-  } catch {
-    return { ok: false, status: 0, error: '网络异常，未能发起测试' };
+  const result = await adminRequest('/api/admin/ai-models/test', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!result.ok) return { ok: false, status: result.status, error: result.message };
+
+  const { response } = result;
+  const data = (await response.json().catch(() => null)) as
+    | { ok?: boolean; latencyMs?: number; model?: string; sample?: string; error?: string }
+    | null;
+  if (!response.ok) {
+    return { ok: false, status: response.status, error: data?.error || `测试失败（${response.status}）` };
   }
+  return {
+    ok: true,
+    status: 200,
+    latencyMs: data?.latencyMs ?? 0,
+    model: data?.model ?? input.model ?? '',
+    sample: data?.sample ?? '',
+  };
 }

@@ -123,7 +123,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     boot();
 
     const unsubscribe = cloud.auth.onAuthStateChange((event, nextSession) => {
-      if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+      if (event === 'INITIAL_SESSION') return;
+      if (event === 'TOKEN_REFRESHED') {
+        // 只换票，不重跑 ensureProfile：续期是分钟级事件，每次都回写一次档案
+        // 既浪费、又会把 last_seen_at 刷成噪音。
+        //
+        // 但**必须**把新 token 放进 state。踩过的坑：这里原先是
+        // `if (event === 'TOKEN_REFRESHED') return;`，于是 React 里一直留着
+        // 第一次登录时那串快照——而云库会话每次续期都会轮换、让旧 token
+        // 立即失效。结果就是页面看着还登录着（profile 是缓存的），后台接口
+        // 却齐刷刷回「登录状态已失效」。浏览器里其它云库调用不受影响，
+        // 因为它们走 getAccessToken() 现取，这也正是当初难查的原因。
+        setSession((nextSession as SessionLike | null) ?? null);
+        return;
+      }
       if (event === 'SIGNED_OUT') {
         setSession(null);
         setProfile(null);
