@@ -11,7 +11,6 @@ import {
 import { assessContentQuality } from '@/lib/content-quality';
 import { cleanDisplayTitle } from '@/lib/display-title';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
 const MAX_TAKE = 100;
 const DEFAULT_TAKE = 20;
 
@@ -186,7 +185,7 @@ export async function GET(request: NextRequest) {
         totalPages: Math.max(1, (page || 1) - 1),
         nextCursor: null,
         hasMore: false,
-        siteUrl: SITE_URL,
+        siteUrl: siteOrigin(request),
         generatedAt: new Date().toISOString(),
       }, request);
     }
@@ -212,7 +211,7 @@ export async function GET(request: NextRequest) {
       totalPages,
       nextCursor: null,
       hasMore: page < totalPages,
-      siteUrl: SITE_URL,
+      siteUrl: siteOrigin(request),
       generatedAt: new Date().toISOString(),
     }, request);
   }
@@ -242,7 +241,7 @@ export async function GET(request: NextRequest) {
     totalPages,
     nextCursor,
     hasMore,
-    siteUrl: SITE_URL,
+    siteUrl: siteOrigin(request),
     generatedAt: new Date().toISOString(),
   };
 

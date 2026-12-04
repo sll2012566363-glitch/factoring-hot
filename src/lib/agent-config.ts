@@ -7,13 +7,24 @@
 
 export const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '保理 HOT';
 export const API_VERSION = '2.0.0';
+/** 对外文档里展示的正式域名。Vercel 部署已停用，默认值改成当前的云托管域名。 */
 export const DEFAULT_ORIGIN =
-  process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
+  process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot-news.app.workbuddy.host';
 
-/** 从请求头推断当前访问域名，保证复制出去的地址在 Vercel 与云托管上都能直接用。 */
+/**
+ * 只在本机/容器内部才成立的 host。云托管网关转发时不透传 Host，
+ * 于是服务端看到的就是 127.0.0.1:3000——这个地址绝不能写进对外文档。
+ */
+const INTERNAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(:\d+)?$/i;
+
+/** 生产环境才需要把内部地址挡掉；本地开发保留 localhost，否则点开链接全跳线上。 */
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+/** 从请求头推断当前访问域名，保证复制出去的地址在云托管上也能直接用。 */
 export function originFromHeaders(headers: Headers): string {
   const host = headers.get('x-forwarded-host') || headers.get('host');
   if (!host) return DEFAULT_ORIGIN;
+  if (IS_PRODUCTION && INTERNAL_HOST.test(host)) return DEFAULT_ORIGIN;
   const proto =
     headers.get('x-forwarded-proto') ||
     (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');

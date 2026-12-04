@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { originFromHeaders } from './agent-config';
 
 // ── Beijing timezone helper ──────────────────────────────────────
 export function getBeijingToday(): string {
@@ -195,15 +196,14 @@ export function rssResponse(request: NextRequest, xml: string): NextResponse {
 
 /**
  * 站点自己的地址（用于 feed 里的站内链接）。
- * 优先跟随请求域名，Vercel 与 WorkBuddy 云托管各用各的，不会把阅读器引到另一边。
+ * 优先跟随请求域名，云托管与本地各用各的，不会把阅读器引到另一边。
+ *
+ * 这里不再自己解析一遍 host —— 云网关转发时不透传 Host，服务端拿到的是
+ * 127.0.0.1:3000，写进 feed 就等于让阅读器去请求它自己的机器。统一交给
+ * originFromHeaders()，内部地址一律退回配置的正式域名。
  */
 export function siteOrigin(request: NextRequest): string {
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
-  if (!host) return process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
-  const proto =
-    request.headers.get('x-forwarded-proto') ||
-    (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
-  return `${proto}://${host}`;
+  return originFromHeaders(request.headers);
 }
 
 /** 站内阅读页地址。feed 条目一律指这里，原文链接放进摘要。 */

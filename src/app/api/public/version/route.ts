@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkRateLimit, jsonResponse, rateLimitFor } from '@/lib/public-api-utils';
+import { checkRateLimit, jsonResponse, rateLimitFor, siteOrigin } from '@/lib/public-api-utils';
 
 /**
  * GET /api/public/version
@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
     // 从配置读，不写死：env 一改，这句话就会开始撒谎
     rateLimit: `${rateLimitFor('api')} requests/min/IP for API, ${rateLimitFor('feed')} for feeds, ${rateLimitFor('proxy')} for image proxy`,
     cachePolicy: 'ETag + 304 Not Modified supported, max-age=300',
-    siteUrl: process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app',
+    siteUrl: siteOrigin(request),
     generatedAt: new Date().toISOString(),
   };
 

@@ -4,9 +4,9 @@ import {
   getBeijingToday,
   checkRateLimit,
   jsonResponse,
+  siteOrigin,
 } from '@/lib/public-api-utils';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot.vercel.app';
 
 /**
  * GET /api/public/daily
@@ -72,7 +72,7 @@ function buildDailyResponse(report: any, request: NextRequest): NextResponse {
     topSources: report.top_sources || [],
     categoryDistribution: report.category_distribution || {},
     generatedAt: report.generated_at,
-    siteUrl: SITE_URL,
+    siteUrl: siteOrigin(request),
   };
 
   return jsonResponse(body, request);
