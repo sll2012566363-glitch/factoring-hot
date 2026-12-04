@@ -166,6 +166,9 @@ export default function AdminPage() {
   const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [audit, setAudit] = useState<AuditLogRow[]>([]);
+  const [orphans, setOrphans] = useState<{ count: number; ageDays: number } | null>(null);
+  const [orphanBusy, setOrphanBusy] = useState(false);
+  const [orphanMessage, setOrphanMessage] = useState('');
   const [auditFilter, setAuditFilter] = useState<AuditGroup | 'all'>('all');
   const [auditQuery, setAuditQuery] = useState('');
   const [days, setDays] = useState(7);
@@ -411,6 +414,48 @@ export default function AdminPage() {
     }
   }, [isAdmin]);
 
+  /** 统计待归档的孤儿稿数量（只统计，不动数据） */
+  const loadOrphans = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const result = await adminRequest('/api/admin/orphans');
+      if (!result.ok) return;
+      const body = (await result.response.json().catch(() => null)) as
+        | { count?: number; ageDays?: number }
+        | null;
+      if (!result.response.ok) return;
+      setOrphans({ count: body?.count ?? 0, ageDays: body?.ageDays ?? 60 });
+    } catch {
+      // 统计失败不打扰：这里只是个清理提示，读不到就不显示数字
+    }
+  }, [isAdmin]);
+
+  /** 归档孤儿稿：把超龄且 pre_filtered IS NULL 的稿件标成「已判不收录」 */
+  const archiveOrphans = useCallback(async () => {
+    setOrphanBusy(true);
+    setOrphanMessage('');
+    try {
+      const result = await adminRequest('/api/admin/orphans', { method: 'POST' });
+      if (!result.ok) {
+        setOrphanMessage(result.message);
+        return;
+      }
+      const body = (await result.response.json().catch(() => null)) as
+        | { archived?: number; message?: string; error?: string }
+        | null;
+      if (!result.response.ok) {
+        setOrphanMessage(body?.error || `归档失败（HTTP ${result.response.status}）`);
+        return;
+      }
+      setOrphanMessage(body?.message || `已归档 ${body?.archived ?? 0} 条`);
+      await loadOrphans();
+    } catch {
+      setOrphanMessage('网络异常，未能完成归档');
+    } finally {
+      setOrphanBusy(false);
+    }
+  }, [loadOrphans]);
+
   /**
    * 恢复一个被自动暂停的信源。
    * 服务端会再确认一次「它确实是被自动暂停的」，不去动人工停用的源。
@@ -447,7 +492,10 @@ export default function AdminPage() {
   );
 
   useEffect(() => {
-    if (tab === 'sources') void loadSourcesHealth();
+    if (tab === 'sources') {
+      void loadSourcesHealth();
+      void loadOrphans();
+    }
   }, [tab, loadSourcesHealth]);
 
   function resetModelForm() {
@@ -655,7 +703,10 @@ export default function AdminPage() {
                 if (tab === 'ai') void loadAiUsage();
                 if (tab === 'feedback') void loadFeedbacks();
                 if (tab === 'models') void loadAiModels();
-                if (tab === 'sources') void loadSourcesHealth();
+                if (tab === 'sources') {
+      void loadSourcesHealth();
+      void loadOrphans();
+    }
               }}
               disabled={loading || aiLoading || feedbackLoading || usersLoading}
             >
@@ -845,6 +896,34 @@ export default function AdminPage() {
               {!sourcesError && !sourcesHealth && sourcesLoading && (
                 <p className="auth-loading">正在汇总信源抓取状态…</p>
               )}
+
+              <div className="admin-orphans">
+                <div>
+                  <span className="rail-kicker">Orphan drafts</span>
+                  <h3>孤儿稿归档</h3>
+                  <p>
+                    预筛只处理 <code>pre_filtered IS NULL</code> 的稿件。历史上有少数稿件永远停在这个状态，
+                    既不会被收录也不会被判为不相关，却一直算在待复核队列里，导致后台数字和实际能处理的量对不上。
+                  </p>
+                  <p>
+                    归档只处理超过 <strong>{orphans?.ageDays ?? 60} 天</strong> 的那些：标成
+                    「已判不收录」，行本身保留，需要回溯时还在。
+                  </p>
+                </div>
+                <div className="admin-orphans-action">
+                  <strong>{orphans ? orphans.count : '—'}</strong>
+                  <span>条待归档</span>
+                  <button
+                    type="button"
+                    className="admin-mini"
+                    disabled={orphanBusy || !orphans || orphans.count === 0}
+                    onClick={() => void archiveOrphans()}
+                  >
+                    {orphanBusy ? '归档中…' : '立即归档'}
+                  </button>
+                  {orphanMessage && <p className="admin-hint">{orphanMessage}</p>}
+                </div>
+              </div>
             </section>
           )}
 
