@@ -61,18 +61,61 @@ function readToken(request: NextRequest): string {
 
 type WhoAmIRow = { user_id: string; role: string; status: string };
 
-async function whoami(token: string): Promise<Response> {
+/**
+ * 服务端自调用云库时，要把浏览器的请求上下文一起带上。
+ *
+ * 实测（2026-12-04）：同一时刻浏览器还在正常读写云库（profiles.last_seen_at
+ * 每分钟都在刷新），把同一张票交给服务端去问却回 `invalid_grant`，
+ * 措辞是「issued for another **client**」。SDK 的请求形状与这里逐字相同
+ * （`x-wb-webapp-access-key` + `Authorization: Bearer`），那么差别只剩上下文：
+ * 浏览器带着分享码 cookie 和 Origin，服务端自调用两样都没有。
+ * 所以原样转发这两样，让云库认得出「这是同一个客户端」。
+ */
+type CallContext = { cookie: string | null; origin: string | null; shareCode: string | null };
+
+function cloudHeaders(token: string, context: CallContext): HeadersInit {
+  const headers: Record<string, string> = {
+    'x-wb-webapp-access-key': cloudConfig.publishableKey,
+    authorization: `Bearer ${token}`,
+  };
+  if (context.cookie) headers.cookie = context.cookie;
+  if (context.origin) headers.origin = context.origin;
+  // 网关给每个请求都打上 x-wb-share-code，云库很可能就拿它认「这是哪个部署
+  // （哪个 client）」。服务端自调用不带这个头，票就会被判成
+  // 「issued for another client」——正是我们看到的那句话。
+  if (context.shareCode) headers['x-wb-share-code'] = context.shareCode;
+  return headers;
+}
+
+async function whoami(token: string, context: CallContext): Promise<Response> {
   return fetch(`${cloudConfig.endpoint}/.cloud/database/rest/rpc/whoami`, {
     method: 'POST',
-    headers: {
-      'x-wb-webapp-access-key': cloudConfig.publishableKey,
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-    },
+    headers: { ...cloudHeaders(token, context), 'content-type': 'application/json' },
     body: '{}',
     cache: 'no-store',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+}
+
+/**
+ * 兜底问法：直接读 profiles，让 RLS 自己限定可见范围。
+ *
+ * SELECT 策略是 `user_id = current_uid() OR is_admin()`，因此：
+ *   · 只返回 1 行 → 那行就是调用者本人（管理员也只有在自己那行时才可能只有 1 行）；
+ *   · 返回多行   → 只可能是管理员（非管理员看不到别人的行），但这几行里
+ *                  分不清哪一行是本人，所以只当作「是管理员」的证据，不取 userId。
+ *
+ * 只在 whoami 不可用时才走这条路，正常情况下它给出的答案更干净。
+ */
+async function listProfiles(token: string, context: CallContext): Promise<Response> {
+  return fetch(
+    `${cloudConfig.endpoint}/.cloud/database/rest/profiles?select=user_id,role,status`,
+    {
+      headers: cloudHeaders(token, context),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }
+  );
 }
 
 /**
@@ -97,52 +140,124 @@ function describeAuthFailure(body: unknown): { code: string; message: string } {
   return { code: 'unauthenticated', message: '登录状态已失效，请重新登录' };
 }
 
-export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuardResult> {
-  const token = readToken(request);
-  if (!token) return deny(401, 'unauthenticated', '需要登录后访问');
+type Attempt = {
+  /** 日志里认得出的名字 */
+  name: string;
+  /** 最后一次的 HTTP 状态码：0=网络异常，-1=返回了非 JSON */
+  httpStatus: number;
+  outcome:
+    | { kind: 'ok'; userId: string; role: string; status: string }
+    | { kind: 'rejected'; body: unknown }
+    | { kind: 'unavailable'; status: number };
+};
 
-  let rows: WhoAmIRow[] | null = null;
+/** 失败时给人看的一行诊断：哪个问法、什么状态码。 */
+function describeAttempts(attempts: Attempt[]): string {
+  return attempts.map((item) => `${item.name}=${item.httpStatus}`).join(' ');
+}
+
+async function attempt(
+  name: string,
+  call: () => Promise<Response>,
+  pick: (rows: WhoAmIRow[]) => Attempt['outcome'],
+): Promise<Attempt> {
   try {
-    const res = await whoami(token);
+    const res = await call();
     if (!res.ok) {
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/json')) {
         // 站点发布链接失效时网关会先回一张 HTML 的「链接不完整」页，
         // 那不是 token 过期，别误导管理员去反复重登。
-        return deny(502, 'identity_unavailable', '身份服务暂时不可用（网关返回了非 JSON 响应），请稍后重试');
+        return { name, httpStatus: res.status, outcome: { kind: 'unavailable', status: 502 } };
       }
       const body = await res.json().catch(() => null);
       if (res.status === 401 || res.status === 403) {
-        const described = describeAuthFailure(body);
-        console.warn(`[admin-guard] 身份校验被拒：HTTP ${res.status} ${described.code}`);
-        return deny(401, described.code, described.message);
+        return { name, httpStatus: res.status, outcome: { kind: 'rejected', body } };
       }
-      if (res.status === 404) {
-        // whoami 还没建出来（老部署）：说明是发布版本与库不一致，不是用户的问题。
-        console.error('[admin-guard] whoami() 不存在，云库缺少该函数');
-        return deny(503, 'guard_not_ready', '后台校验函数尚未部署完成，请稍后再试或联系站点负责人');
-      }
-      console.warn(`[admin-guard] whoami 异常：HTTP ${res.status}`);
-      return deny(502, 'identity_unavailable', '暂时无法确认登录身份，请稍后重试');
+      return { name, httpStatus: res.status, outcome: { kind: 'unavailable', status: res.status } };
     }
-    rows = (await res.json().catch(() => null)) as WhoAmIRow[] | null;
+    const rows = (await res.json().catch(() => null)) as WhoAmIRow[] | null;
+    return { name, httpStatus: res.status, outcome: pick(Array.isArray(rows) ? rows : []) };
   } catch {
+    return { name, httpStatus: 0, outcome: { kind: 'unavailable', status: 0 } };
+  }
+}
+
+const pickSelfRow = (rows: WhoAmIRow[]): Attempt['outcome'] => {
+  const row = rows[0];
+  if (!row) return { kind: 'ok', userId: '', role: '', status: '' }; // 空结果 = 票有效但没有档案
+  return { kind: 'ok', userId: row.user_id, role: row.role, status: row.status };
+};
+
+/** 只接受「只返回一行」的兜底：多行时分不清哪行是本人，宁可判失败也不猜。 */
+const pickOnlyIfSingle = (rows: WhoAmIRow[]): Attempt['outcome'] => {
+  if (rows.length !== 1) return { kind: 'rejected', body: { reason: `profiles 返回 ${rows.length} 行，无法确定本人` } };
+  return pickSelfRow(rows);
+};
+
+export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuardResult> {
+  const token = readToken(request);
+  if (!token) return deny(401, 'unauthenticated', '需要登录后访问');
+
+  // 原样转发浏览器的上下文，这是让云库认得出「同一个客户端」的关键（见上方说明）。
+  const context: CallContext = {
+    cookie: request.headers.get('cookie'),
+    origin: request.headers.get('origin') ?? cloudConfig.endpoint,
+    shareCode: request.headers.get('x-wb-share-code'),
+  };
+  const contextOnly: CallContext = { cookie: null, origin: null, shareCode: null };
+
+  // 顺序试探，主力那条通常一次就成；只有它被拒才继续往下问，
+  // 免得每次后台操作都打四枪云库。
+  const plans: Array<() => Promise<Attempt>> = [
+    () => attempt('whoami+ctx', () => whoami(token, context), pickSelfRow),
+    () => attempt('whoami', () => whoami(token, contextOnly), pickSelfRow),
+    () => attempt('profiles+ctx', () => listProfiles(token, context), pickOnlyIfSingle),
+    () => attempt('profiles', () => listProfiles(token, contextOnly), pickOnlyIfSingle),
+  ];
+
+  const attempts: Attempt[] = [];
+  for (const plan of plans) {
+    const result = await plan();
+    attempts.push(result);
+    if (result.outcome.kind === 'ok') break;
+    // 上游故障（超时/5xx/HTML）就没必要再换问法了，换也是同一个故障。
+    if (result.outcome.kind === 'unavailable') break;
+  }
+
+  const succeeded = attempts.find((item) => item.outcome.kind === 'ok');
+  if (succeeded && succeeded.outcome.kind === 'ok') {
+    const { userId, role, status } = succeeded.outcome;
+    // 主力策略之外的任何一条成功都值得记一笔：说明云库那边的行为变了。
+    if (succeeded.name !== 'whoami+ctx') {
+      console.warn(`[admin-guard] whoami+ctx 未通过，改由 ${succeeded.name} 确认身份`);
+    }
+    if (!userId) {
+      // 票有效但库里没有这一行：要么 ensure_profile 没跑成功，要么是游客会话。
+      // 让人去「重新登录」是没用的，得说清是缺档案。
+      return deny(
+        403,
+        'no_profile',
+        '登录有效，但账号档案还没建立。请刷新页面让它自动创建；仍不行请联系站点负责人。'
+      );
+    }
+    if (role !== 'admin' || status !== 'active') {
+      return deny(403, 'not_admin', '当前账号没有管理员权限');
+    }
+    return { ok: true, userId };
+  }
+
+  const unavailable = attempts.find((item) => item.outcome.kind === 'unavailable');
+  if (unavailable && unavailable.outcome.kind === 'unavailable') {
+    console.warn(`[admin-guard] 身份服务异常（${unavailable.name}）：${unavailable.outcome.status}`);
     return deny(502, 'identity_unavailable', '暂时无法确认登录身份，请稍后重试');
   }
 
-  const profile = Array.isArray(rows) ? rows[0] : null;
-  if (!profile) {
-    // 票有效但库里没有这一行：要么还没建档案（ensure_profile 没跑成功），
-    // 要么是游客会话。让用户去「重新登录」是没用的，得说清是缺档案。
-    return deny(
-      403,
-      'no_profile',
-      '登录有效，但账号档案还没建立。请刷新页面让它自动创建；仍不行请联系站点负责人。'
-    );
-  }
-  if (profile.role !== 'admin' || profile.status !== 'active') {
-    return deny(403, 'not_admin', '当前账号没有管理员权限');
-  }
-
-  return { ok: true, userId: profile.user_id };
+  // 所有问法都被云库拒了 —— 那就是这张票真的不认。
+  const rejected = attempts.find((item) => item.outcome.kind === 'rejected');
+  const described = describeAuthFailure(rejected?.outcome.kind === 'rejected' ? rejected.outcome.body : null);
+  console.warn(`[admin-guard] 身份校验被拒：${described.code}（${describeAttempts(attempts)}）`);
+  // 把诊断串附在提示末尾：这段只在四条路全被拒时出现，是排查的唯一线索，
+  // 界面上不难看，但一眼能看出是「票被拒」还是「某个问法崩了」。
+  return deny(401, described.code, `${described.message}［诊断：${describeAttempts(attempts)}］`);
 }
