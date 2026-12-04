@@ -13,13 +13,13 @@ export const dynamic = 'force-dynamic';
 const buildStats = (sourceCount: number) => [
   { value: String(sourceCount), label: '在采信源' },
   { value: '5', label: '评分维度' },
-  { value: '1h', label: '抓取频率' },
+  { value: '10min', label: '抓取频率' },
   { value: '3', label: '报告周期（日/周/月）' },
 ];
 
 const buildSteps = (sourceCount: number) => [
-  { title: '抓取', desc: `每小时遍历 ${sourceCount} 个信源（政府监管、行业协会、金融媒体、智库、交易所），RSS/HTML/接口三通道抓取并去重入库。` },
-  { title: '过滤', desc: '关键词 + LLM 判断相关性，只留下真正和保理/供应链金融相关的内容。' },
+  { title: '抓取', desc: `每 10 分钟遍历 ${sourceCount} 个信源（政府监管、行业协会、产业链上下游、金融媒体、智库、交易所），RSS/HTML/接口三通道抓取并去重入库。` },
+  { title: '过滤', desc: '关键词 + LLM 判断相关性，只留下真正和供应链金融相关的内容。' },
   { title: '评分', desc: 'LLM 按前沿解读、行业前沿模式、前沿监管新闻、前沿争议解决、前沿规范文件五个维度打分，每维度 0–20，总分 0–100。' },
   { title: '聚类', desc: '同一事件的多方报道用 bigram Jaccard 算法聚成一个话题，方便看谁都在报什么。' },
   { title: '生成', desc: '日报每天 18:00 出刊，周报每周日 18:00，月报每月最后一天 18:00，均为北京时间；摘要和推荐理由由 AI 生成。' },
@@ -39,9 +39,9 @@ export default async function AboutPage() {
   return (
     <AppShell>
         <header className="page-intro">
-          <p className="page-eyebrow">About Factoring HOT</p>
+          <p className="page-eyebrow">About Supply Chain Finance HOT</p>
           <h1 className="page-title">把行业噪音，变成可用情报。</h1>
-          <p className="page-description">保理 HOT 只做一件事：持续追踪中国保理与供应链金融，筛出真正影响业务、监管与风险判断的变化。</p>
+          <p className="page-description">供应链金融 HOT 只做一件事：持续追踪中国供应链金融，筛出真正影响业务、监管与风险判断的变化。</p>
         </header>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">

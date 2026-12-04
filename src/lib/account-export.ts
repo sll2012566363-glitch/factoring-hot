@@ -39,7 +39,7 @@ export function buildAccountExport(
   return {
     schemaVersion: '2',
     exportedAt: new Date(now).toISOString(),
-    note: '保理 HOT 站内个人数据导出：仅含本人可读内容，不含他人数据与风控审计记录。',
+    note: '供应链金融 HOT 站内个人数据导出：仅含本人可读内容，不含他人数据与风控审计记录。',
     account: {
       displayName: profile?.display_name ?? '',
       email: profile?.email ?? '',
@@ -74,5 +74,5 @@ export function buildAccountExport(
 /** 文件名带北京时间日期，下载多个版本时不至于互相覆盖。 */
 export function exportFileName(now: number = Date.now()): string {
   const beijing = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
-  return `保理HOT-我的数据-${beijing}.json`;
+  return `供应链金融HOT-我的数据-${beijing}.json`;
 }

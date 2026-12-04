@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const origin = originFromHeaders(request.headers);
 
   const script = `#!/usr/bin/env bash
-# 保理 HOT Skill 安装器
+# 供应链金融 HOT Skill 安装器
 # 用法：
 #   bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents
 #   bash <(curl -fsSL ${origin}/factoring-skill/install) --target claude
@@ -24,7 +24,7 @@ TARGET="agents"
 
 usage() {
   cat <<'USAGE'
-安装「保理 HOT」Skill（只读资讯查询）
+安装「供应链金融 HOT」Skill（只读资讯查询）
 
 用法:
   install --target agents   # 装到 ~/.agents/skills/factoring-hot（多个 Agent 共用）

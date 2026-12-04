@@ -7,8 +7,8 @@ import { API_VERSION, originFromHeaders } from '@/lib/agent-config';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Agent 接入 · 保理 HOT',
-  description: 'Skill、MCP、RSS、REST API 四种方式接入保理与供应链金融行业资讯，匿名只读，无需 API Key。',
+  title: 'Agent 接入 · 供应链金融 HOT',
+  description: 'Skill、MCP、RSS、REST API 四种方式接入供应链金融行业资讯，匿名只读，无需 API Key。',
 };
 
 const RESOURCES = [

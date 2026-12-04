@@ -285,7 +285,7 @@ export default function LoginPanel({
     <div className="auth-card">
       <div className="auth-head">
         <div>
-          <p className="auth-kicker">Account · 保理 HOT</p>
+          <p className="auth-kicker">Account · 供应链金融 HOT</p>
           <h2>登录后继续</h2>
         </div>
         {!inline && (

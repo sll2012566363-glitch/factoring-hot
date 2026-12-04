@@ -111,6 +111,9 @@ type SourcesHealth = {
   }[];
 };
 
+/** 「全部恢复」按钮的 busy 标记。单个恢复用信源 id，批量用一个不会撞的常量。 */
+const ALL_SOURCES_BUSY = '__all__';
+
 const PURPOSE_LABELS: Record<string, string> = {
   pre_filter: '预筛（判断是否值得打分）',
   score: '评分（五维打分）',
@@ -214,7 +217,6 @@ export default function AdminPage() {
   const [sourcesError, setSourcesError] = useState('');
   const [sourcesBusy, setSourcesBusy] = useState<string | null>(null);
   const [sourcesMessage, setSourcesMessage] = useState('');
-
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
@@ -490,6 +492,45 @@ export default function AdminPage() {
     },
     [loadSourcesHealth]
   );
+
+  /**
+   * 一次性恢复全部被自动暂停的信源。
+   *
+   * 2026-12-04 一次网络抖动停了 18 个政府类信源，逐个点「恢复抓取」点不完。
+   * 服务端同样只挑带自动暂停标记的，人工停用的源不会被这一步拉起来。
+   */
+  const resumeAllSources = useCallback(async () => {
+    setSourcesBusy(ALL_SOURCES_BUSY);
+    setSourcesMessage('');
+    try {
+      const result = await adminRequest('/api/admin/sources-health', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'resume-all' }),
+      });
+      if (!result.ok) {
+        setSourcesMessage(result.message);
+        return;
+      }
+      const { response } = result;
+      const body = (await response.json().catch(() => null)) as
+        | { error?: string; resumed?: number }
+        | null;
+      if (!response.ok) {
+        setSourcesMessage(body?.error || `批量恢复失败（HTTP ${response.status}）`);
+        return;
+      }
+      const count = body?.resumed ?? 0;
+      setSourcesMessage(
+        count > 0 ? `已恢复 ${count} 个信源，下一轮抓取会重新尝试。` : '没有需要恢复的信源。'
+      );
+      await loadSourcesHealth();
+    } catch {
+      setSourcesMessage('网络异常，未能批量恢复');
+    } finally {
+      setSourcesBusy(null);
+    }
+  }, [loadSourcesHealth]);
 
   useEffect(() => {
     if (tab === 'sources') {
@@ -855,11 +896,21 @@ export default function AdminPage() {
                     <div>
                       <div className="admin-subhead">
                         <h3>已自动暂停</h3>
-                        <span>{sourcesHealth.paused} 个 · 连续失败 5 次自动停用</span>
+                        <span>{sourcesHealth.paused} 个 · 连接层 12 次 / 内容层 5 次自动停用</span>
+                        <button
+                          type="button"
+                          className="admin-mini"
+                          disabled={sourcesBusy !== null}
+                          onClick={() => void resumeAllSources()}
+                        >
+                          {sourcesBusy === ALL_SOURCES_BUSY ? '恢复中…' : '全部恢复'}
+                        </button>
                       </div>
                       <p className="admin-hint">
                         连续失败达到阈值后自动停用，避免在坏掉的源上反复重试、把错误内容放大。
-                        恢复后下一轮抓取即会重新尝试；只作用于自动暂停的源，不会动人工停用的。
+                        停掉的源不会永久放弃：抓取脚本按指数退避（1h→2h→4h→8h→24h）定期放行一次
+                        试探，成功即自动恢复；下面这个按钮则是立刻全部放行。
+                        只作用于自动暂停的源，不会动人工停用的。
                       </p>
                       {sourcesMessage && <p className="admin-hint">{sourcesMessage}</p>}
                       <div className="admin-table-wrap">

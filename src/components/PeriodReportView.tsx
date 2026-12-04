@@ -278,7 +278,7 @@ function JsonSection({ data }: { data: any }) {
         {distribution && (
           <p style={{ margin: 0 }}>
             <strong>本期重点：</strong>
-            {Object.entries(distribution).filter(([, value]) => Number(value) > 0).map(([key, value]) => `${categoryLabels[key] || key}${value}篇`).join('、') || '持续关注保理与供应链金融实质关联资讯'}
+            {Object.entries(distribution).filter(([, value]) => Number(value) > 0).map(([key, value]) => `${categoryLabels[key] || key}${value}篇`).join('、') || '持续关注供应链金融实质关联资讯'}
           </p>
         )}
       </div>

@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
       title: `${SITE_NAME} API`,
       version: API_VERSION,
       description:
-        '保理与供应链金融行业资讯聚合站的公开接口。匿名只读，无需 API Key。'
+        '供应链金融行业资讯聚合站的公开接口。匿名只读，无需 API Key。'
         + '标题与摘要为对原文的整理，引用前请用 url 回原文核对。',
       license: { name: '内容版权归原作者与信源所有' },
     },

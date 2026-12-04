@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     days: 7,
     max: 100,
     title: '全部动态',
-    description: '保理与供应链金融行业最近 7 天的全部动态',
+    description: '供应链金融行业最近 7 天的全部动态',
     path: '/feed/all.xml',
   });
 }

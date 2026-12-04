@@ -121,7 +121,7 @@ export default function MonthlyReportPage() {
         <header className="page-intro flex items-end justify-between gap-4">
           <div>
             <p className="page-eyebrow">Monthly insight</p>
-            <h1 className="page-title">保理行业月度观察</h1>
+            <h1 className="page-title">供应链金融月度观察</h1>
             <p className="page-description">每月汇集高价值文章与趋势信号，形成可回顾的行业观察。</p>
             <p className="page-note"><Clock size={12} /> 每月最后一天 18:00（北京时间）出刊</p>
           </div>

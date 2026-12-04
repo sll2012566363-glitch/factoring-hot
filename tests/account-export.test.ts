@@ -81,11 +81,11 @@ describe('buildAccountExport', () => {
 
 describe('exportFileName', () => {
   it('用北京时间日期命名', () => {
-    assert.equal(exportFileName(Date.parse('2026-12-02T20:00:00Z')), '保理HOT-我的数据-20261203.json');
+    assert.equal(exportFileName(Date.parse('2026-12-02T20:00:00Z')), '供应链金融HOT-我的数据-20261203.json');
   });
 
   it('UTC 下午仍属当天', () => {
-    assert.equal(exportFileName(Date.parse('2026-12-03T04:00:00Z')), '保理HOT-我的数据-20261203.json');
+    assert.equal(exportFileName(Date.parse('2026-12-03T04:00:00Z')), '供应链金融HOT-我的数据-20261203.json');
   });
 });
 

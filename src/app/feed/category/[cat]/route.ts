@@ -28,7 +28,7 @@ export async function GET(
     days: 60,
     max: 30,
     title: CATEGORY_LABELS[cat],
-    description: `保理与供应链金融「${CATEGORY_LABELS[cat]}」栏目精选，最新 30 条`,
+    description: `供应链金融「${CATEGORY_LABELS[cat]}」栏目精选，最新 30 条`,
     path: `/feed/category/${cat}.xml`,
     category: cat,
   });

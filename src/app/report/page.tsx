@@ -107,7 +107,7 @@ export default function DailyReportPage() {
     >
       <header className="page-intro">
         <p className="page-eyebrow">Daily Briefing</p>
-        <h1 className="page-title">保理行业日报</h1>
+        <h1 className="page-title">供应链金融日报</h1>
         <p className="page-description">以当日行业信号为线索，汇总监管、市场、交易与风险变化。</p>
         <p className="page-note"><Clock size={12} /> 每天 18:00（北京时间）出刊</p>
       </header>

@@ -77,7 +77,7 @@ export const REGIONS: Region[] = [
     short: '深',
     cluster: '大湾区',
     tier: 'core',
-    description: '前海商业保理与供应链金融集聚区',
+    description: '前海供应链金融集聚区',
     why: '前海深港合作区、跨境电商和科技供应链场景密集，深圳市商业保理协会是全国最活跃的地方协会之一。',
     keywords: ['深圳', '深圳市', '前海', '福田区', '南山区', '宝安区', '河套'],
     sources: [{ name: '深圳市商业保理协会', url: 'https://szsyblxh.org.cn/' }],

@@ -78,7 +78,7 @@ export default function AgentTabs({ origin }: { origin: string }) {
   const [tab, setTab] = useState<TabKey>('skill');
 
   const skillPrompt =
-    `请安装「保理 HOT」Skill：${origin}/factoring-skill/README.md\n`
+    `请安装「供应链金融 HOT」Skill：${origin}/factoring-skill/README.md\n`
     + `装完在你平时执行命令的环境里请求一次 ${origin}/api/v1/version；连不上的话，告诉我要怎么给你开联网。\n`
     + `装完告诉我是否需要开启新会话。`;
 
@@ -142,7 +142,7 @@ export default function AgentTabs({ origin }: { origin: string }) {
             </li>
             <li>
               <div className="agent-step-title">问一句试试</div>
-              <CodeBlock code="过去 24 小时保理行业最重要的 5 件事是什么？" caption="验证问题" />
+              <CodeBlock code="过去 24 小时供应链金融行业最重要的 5 件事是什么？" caption="验证问题" />
               <p className="agent-step-note">
                 回答注明了时间范围、给出中文摘要、标题链到本站，就是装好了。
               </p>
@@ -210,7 +210,7 @@ export default function AgentTabs({ origin }: { origin: string }) {
           <div className="agent-step-title">3　让 Agent 调一次</div>
           <CodeBlock
             caption="验证问题"
-            code="请调用 factoring_get_latest，告诉我过去 24 小时保理行业最重要的 5 条资讯，并附站内链接。"
+            code="请调用 factoring_get_latest，告诉我过去 24 小时供应链金融行业最重要的 5 条资讯，并附站内链接。"
           />
           <p className="agent-note">
             客户端显示调用了 <code>factoring_get_latest</code>，回答里有时间范围、中文摘要和本站链接，

@@ -11,9 +11,9 @@ export async function GET(request: NextRequest) {
   if (rateBlocked) return rateBlocked;
 
   const body = {
-    name: '保理 HOT Public API',
+    name: '供应链金融 HOT Public API',
     version: '1.0.0',
-    description: '保理与供应链金融行业资讯聚合公开 API',
+    description: '供应链金融行业资讯聚合公开 API',
     // /api/public/* 作为兼容入口继续可用，新接入一律走 /api/v1（字段一致，多了报告类接口）。
     latest: {
       version: '2.0.0',

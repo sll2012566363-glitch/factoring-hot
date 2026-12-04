@@ -23,7 +23,7 @@ function DefaultRail() {
         <ul className="rail-list">
           <li>多信源优先，而非单篇热度</li>
           <li>AI 只做筛选与索引，不替代原文</li>
-          <li>聚焦保理与供应链金融实质关联</li>
+          <li>聚焦供应链金融实质关联</li>
         </ul>
         <Link href="/about" className="rail-link">了解我们如何筛选 <ArrowUpRight size={14} /></Link>
       </section>
@@ -41,7 +41,7 @@ function SiteFoot() {
         <div className="foot-inner">
           <div className="foot-col">
             <p className="foot-title">关于本站</p>
-            <p>聚焦保理、供应链金融与融资租赁的行业情报站，基于监管、协会、交易所与专业媒体等多路公开信源持续整理。</p>
+            <p>聚焦供应链金融与融资租赁的行业情报站，基于监管、协会、交易所与专业媒体等多路公开信源持续整理。</p>
             <p>AI 仅参与筛选与索引，结论以原文为准。</p>
           </div>
           <div className="foot-col">
@@ -64,7 +64,7 @@ function SiteFoot() {
             </ul>
           </div>
         </div>
-        <p className="copyright">© 2026 保理 HOT · 保理与供应链金融资讯平台 · 内容来自公开信源，版权归原作者所有</p>
+        <p className="copyright">© 2026 供应链金融 HOT · 供应链金融资讯平台 · 内容来自公开信源，版权归原作者所有</p>
       </div>
     </footer>
   );

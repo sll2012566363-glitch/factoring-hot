@@ -118,7 +118,7 @@ function shortReason(article: Article, limit: number): string {
     || '',
   );
   const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) return '与保理、供应链金融实质相关。';
+  if (!text) return '与供应链金融实质相关。';
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
@@ -233,7 +233,7 @@ export default function HomeClient({
       <section className="rail-card rail-subscribe">
         <span className="rail-kicker"><Sparkles size={13} /> 本站定位</span>
         <h2>每天五分钟，<br />掌握行业变量。</h2>
-        <p>只保留与保理、应收账款和供应链金融真正有关的信号。</p>
+        <p>只保留与供应链金融、应收账款真正有关的信号。</p>
       </section>
       {lead && (
         <section className="rail-card">
@@ -260,7 +260,7 @@ export default function HomeClient({
   return (
     <AppShell rail={rail}>
       <header className="page-intro">
-        <p className="page-eyebrow">Editorial selection · Factoring HOT</p>
+        <p className="page-eyebrow">Editorial selection · Supply Chain Finance HOT</p>
         <h1 className="page-title">今天，什么值得关注？</h1>
         <p className="page-description">
           编辑精选不追求全，只回答一个问题：今天最该看的是哪几条。全量检索在「实时动态」。

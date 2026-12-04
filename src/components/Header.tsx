@@ -37,10 +37,10 @@ export default function Header() {
       <div className="wrap">
         <div className="head-top">
           <Link href="/" className="brand">
-            <span className="brand-logo">保</span>
+            <span className="brand-logo">链</span>
             <div>
-              <div className="brand-cn">保理与供应链金融资讯平台</div>
-              <div className="brand-en">FACTORING &amp; SUPPLY CHAIN FINANCE INTELLIGENCE</div>
+              <div className="brand-cn">供应链金融资讯平台</div>
+              <div className="brand-en">SUPPLY CHAIN FINANCE INTELLIGENCE</div>
             </div>
           </Link>
           <div className="head-right">

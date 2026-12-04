@@ -24,7 +24,7 @@ export default function ChangelogPage() {
         <header className="page-intro">
           <p className="page-eyebrow">Changelog</p>
           <h1 className="page-title">产品更新日志</h1>
-          <p className="page-description">保理 HOT 所有可见能力的更新，按时间倒序记录。</p>
+          <p className="page-description">供应链金融 HOT 所有可见能力的更新，按时间倒序记录。</p>
         </header>
 
         <div className="space-y-4">

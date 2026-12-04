@@ -124,14 +124,15 @@
     {
       "id": "cflp",
       "name": "中国物流与采购联合会",
-      "url": "http://www.chinawuliu.com.cn",
+      "url": "https://www.chinawuliu.com.cn/zixun/",
       "type": "association",
       "category": "market",
       "priority": "T1",
       "weight": 1.2,
       "rss": null,
       "selector": ".newslist li a",
-      "active": false
+      "active": true,
+      "note": "2026-12-04 修正：首页 53 条几乎全是转载时政，改指资讯中心栏目（产业经济口径）"
     },
     {
       "id": "nafmii",
@@ -840,7 +841,7 @@
       "rss": null,
       "selector": "a",
       "active": true,
-      "note": "2026-08-27 新增：首页监管动态链接为服务端渲染；上海为商业保理与供应链金融企业聚集地，属地监管名单与政策"
+      "note": "2026-08-27 新增：首页监管动态链接为服务端渲染；上海为商业供应链金融企业聚集地，属地监管名单与政策"
     },
     {
       "id": "sasac",
@@ -866,7 +867,7 @@
       "rss": null,
       "selector": "a[href*='newsDetail']",
       "active": true,
-      "note": "2026-08-27 新增：公司财经频道服务端渲染；捕捉保理与供应链金融上市公司公告与动态，由相关性闸门过滤"
+      "note": "2026-08-27 新增：公司财经频道服务端渲染；捕捉供应链金融上市公司公告与动态，由相关性闸门过滤"
     },
     {
       "id": "jiemian",
@@ -944,7 +945,7 @@
       "rss": null,
       "selector": null,
       "active": false,
-      "note": "2026-08-27 新增微信白名单：保理与供应链金融上市公司；只收业绩、业务模式与行业研究"
+      "note": "2026-08-27 新增微信白名单：供应链金融上市公司；只收业绩、业务模式与行业研究"
     },
     {
       "id": "wechat-guoxin-factoring",
@@ -1243,7 +1244,7 @@
       "rss": null,
       "selector": null,
       "active": true,
-      "note": "2026-12-02 新增：北京是央企保理与供应链金融总部聚集地，地方监管口径先行。"
+      "note": "2026-12-02 新增：北京是央企供应链金融总部聚集地，地方监管口径先行。"
     },
     {
       "id": "jiangsu-jrj",
@@ -1295,7 +1296,7 @@
       "rss": null,
       "selector": null,
       "active": true,
-      "note": "2026-12-02 新增：中原地区保理与供应链金融业务增长快，地方监管动态值得跟踪。"
+      "note": "2026-12-02 新增：中原地区供应链金融业务增长快，地方监管动态值得跟踪。"
     },
     {
       "id": "fujian-jrj",
@@ -1660,6 +1661,188 @@
       "selector": "a[href*='/commonDetail/']",
       "active": true,
       "note": "2026-12-02 新增：上海证券报（中国证券网）。债市与票据、供应链 ABS、银行同业业务报道密度高于一般财经门户，对保理资产端定价有参考价值。站点为 Next.js 服务端渲染，文章链接形如 /commonDetail/xxxx。"
+    },
+    {
+      "id": "cflp-policy",
+      "name": "中国物流与采购联合会·政策法规",
+      "url": "https://www.chinawuliu.com.cn/zcfg/",
+      "type": "association",
+      "category": "policy",
+      "priority": "T1",
+      "weight": 1.25,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：中小企业回款、电子单证、供应链相关政策第一时间在此落地，与保理直接相关"
+    },
+    {
+      "id": "clic",
+      "name": "中国物流信息中心（含商业保理指数）",
+      "url": "http://www.clic.org.cn/",
+      "type": "thinktank",
+      "category": "market",
+      "priority": "T1",
+      "weight": 1.3,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：每月发布《中国商业保理指数分析》，另有 PMI、物流景气、仓储指数等运行数据"
+    },
+    {
+      "id": "cawd",
+      "name": "中国仓储与配送协会",
+      "url": "http://www.cawd.org.cn/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.8,
+      "rss": null,
+      "selector": "div.zgxh",
+      "active": true,
+      "note": "2026-12-04 新增：仓储配送是供应链金融三流之一的落点；首页导航噪声多，需 selector 限定新闻区"
+    },
+    {
+      "id": "chinania",
+      "name": "中国有色金属工业协会·行业分析",
+      "url": "https://www.chinania.org.cn/html/hangyetongji/tongji/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.85,
+      "rss": null,
+      "selector": "ul.notice_list_ul li",
+      "active": true,
+      "note": "2026-12-04 新增：有色是仓单质押与存货融资的主要标的。原选「要闻」栏目几乎全是转载党建时政，改指「行业分析」（金属价格与供需）。"
+    },
+    {
+      "id": "coalchina",
+      "name": "中国煤炭工业协会·资讯",
+      "url": "https://www.coalchina.org.cn/list-12-1.html",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.85,
+      "rss": null,
+      "selector": "ul.list.lh24.f14 li",
+      "active": true,
+      "note": "2026-12-04 新增：煤炭是大宗供应链金融的核心品类；链接走 query 参数，需 selector 限定列表项（selector 要落到 li，只写 ul 只会抓到第一行）。"
+    },
+    {
+      "id": "cbmf",
+      "name": "中国建筑材料联合会",
+      "url": "https://www.cbmf.org/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.85,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：建材景气指数（MPI）与行业动态，反映上游开工与回款环境"
+    },
+    {
+      "id": "cmif",
+      "name": "中国机械工业联合会",
+      "url": "https://www.cmif.org.cn/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.85,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：装备制造业订单与应收账款体量最大的行业之一"
+    },
+    {
+      "id": "port-assoc",
+      "name": "中国港口协会",
+      "url": "http://www.port.org.cn/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.8,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：港口是跨境与大宗供应链的节点，吞吐量直接映射贸易融资需求"
+    },
+    {
+      "id": "ccfa",
+      "name": "中国连锁经营协会",
+      "url": "https://www.ccfa.org.cn/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.9,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：下游零售连锁是反向保理的核心买方群体"
+    },
+    {
+      "id": "cada",
+      "name": "中国汽车流通协会",
+      "url": "http://www.cada.cn/",
+      "type": "association",
+      "category": "market",
+      "priority": "T2",
+      "weight": 0.85,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：汽车经销商的库存融资与合格证监管是保理高频场景"
+    },
+    {
+      "id": "pcac",
+      "name": "中国支付清算协会",
+      "url": "https://www.pcac.org.cn/",
+      "type": "association",
+      "category": "policy",
+      "priority": "T1.5",
+      "weight": 1,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：电子凭证、跨境结算、反洗钱口径与供应链金融资金流直接相关"
+    },
+    {
+      "id": "lhratings",
+      "name": "联合资信·信用研究",
+      "url": "https://www.lhratings.com/lists/92.html",
+      "type": "thinktank",
+      "category": "market",
+      "priority": "T1.5",
+      "weight": 1,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：评级机构的行业信用研判，是判断债务人偿付能力的一手材料"
+    },
+    {
+      "id": "nbs",
+      "name": "国家统计局·最新发布",
+      "url": "https://www.stats.gov.cn/sj/zxfb/",
+      "type": "government",
+      "category": "market",
+      "priority": "T1",
+      "weight": 1.1,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：PMI、工业企业利润、流通领域生产资料价格，每旬更新，宏观判断的基准数据"
+    },
+    {
+      "id": "ccpit-news",
+      "name": "中国国际贸易促进委员会·贸促新闻",
+      "url": "https://www.ccpit.org/xinwen/maocuxinwen/",
+      "type": "government",
+      "category": "policy",
+      "priority": "T2",
+      "weight": 0.9,
+      "rss": null,
+      "selector": null,
+      "active": true,
+      "note": "2026-12-04 新增：跨境贸易与对外投资口径，补齐跨境供应链金融的信息面"
     }
   ]
 }

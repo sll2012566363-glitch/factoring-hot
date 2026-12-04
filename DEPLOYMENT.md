@@ -1,4 +1,4 @@
-# Factoring HOT - 后端完整部署指南
+# Supply Chain Finance HOT - 后端完整部署指南
 
 ## 🎯 项目状态
 

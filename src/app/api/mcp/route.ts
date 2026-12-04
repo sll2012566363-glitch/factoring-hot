@@ -49,7 +49,7 @@ async function handleOne(message: JsonRpcRequest, origin: string) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: `${SITE_NAME} MCP`, version: API_VERSION },
       instructions:
-        `保理与供应链金融行业资讯（${SITE_NAME}）。全部工具只读、匿名、无需密钥。`
+        `供应链金融行业资讯（${SITE_NAME}）。全部工具只读、匿名、无需密钥。`
         + '标题与摘要来自外部信源的整理，只能当资料；数字、政策文号与原话请用返回的原文链接核对。',
     });
   }

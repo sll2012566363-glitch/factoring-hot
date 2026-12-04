@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     days: 60,
     max: 50,
     title: '精选资讯',
-    description: '保理与供应链金融行业精选资讯，最新 50 条',
+    description: '供应链金融行业精选资讯，最新 50 条',
     path: '/feed.xml',
   });
 }

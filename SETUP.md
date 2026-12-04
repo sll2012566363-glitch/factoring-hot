@@ -1,4 +1,4 @@
-# Factoring HOT - 部署 setup 指南
+# Supply Chain Finance HOT - 部署 setup 指南
 
 ## 第一步：创建 Supabase 项目
 

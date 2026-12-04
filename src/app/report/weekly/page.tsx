@@ -132,7 +132,7 @@ export default function WeeklyReportPage() {
     >
         <header className="page-intro">
           <p className="page-eyebrow">Weekly review</p>
-          <h1 className="page-title">保理行业周度复盘</h1>
+          <h1 className="page-title">供应链金融周度复盘</h1>
           <p className="page-description">每周聚合行业事件，帮助你看到短期噪声之外的趋势。</p>
           <p className="page-note"><Clock size={12} /> 每周日 18:00（北京时间）出刊</p>
         </header>

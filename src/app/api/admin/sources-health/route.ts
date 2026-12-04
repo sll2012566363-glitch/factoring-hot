@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCloudAdmin } from '@/lib/admin-guard';
 import { adminRateLimit } from '@/lib/admin-rate-limit';
-import { isAutoPaused, stripAutoPauseMarker } from '@/lib/source-health';
+import { AUTO_PAUSE_MARKER, isAutoPaused, stripAutoPauseMarker } from '@/lib/source-health';
 import { supabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -110,9 +110,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '请求体不是合法 JSON' }, { status: 400 });
   }
 
-  if (body.action !== 'resume') {
-    return NextResponse.json({ error: '只支持 action=resume' }, { status: 400 });
+  if (body.action !== 'resume' && body.action !== 'resume-all') {
+    return NextResponse.json({ error: '只支持 action=resume / resume-all' }, { status: 400 });
   }
+
+  // 一键恢复：只挑带自动暂停标记的，人工停用的源不会被这一步拉起来。
+  // 2026-12-04 一次网络抖动停掉 18 个源，逐个点恢复按钮点不完，才有这个入口。
+  if (body.action === 'resume-all') {
+    const { data, error } = await supabaseAdmin
+      .from('sources')
+      .update({ active: true, consecutive_failures: 0, last_fetch_error: null })
+      .eq('active', false)
+      .like('last_fetch_error', `${AUTO_PAUSE_MARKER}%`)
+      .select('id');
+
+    if (error) {
+      return NextResponse.json({ error: `批量恢复失败：${error.message}` }, { status: 502 });
+    }
+    return NextResponse.json(
+      { ok: true, resumed: data?.length ?? 0 },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   const id = typeof body.id === 'string' ? body.id.trim() : '';
   if (!id) return NextResponse.json({ error: '缺少信源 id' }, { status: 400 });
 

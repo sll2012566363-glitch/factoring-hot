@@ -15,7 +15,7 @@ import { periodSections } from '@/lib/report-shape';
 import { hasFullContent } from '@/lib/content-quality';
 import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 
-const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '保理 HOT';
+const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '供应链金融 HOT';
 
 const WEEKLY_FIELDS =
   'year, week_number, report_title, report_date_range, executive_summary, key_insights, total_articles, generated_at, '
@@ -132,7 +132,7 @@ export async function buildDailyFeed(request: NextRequest): Promise<Response> {
     title: `${SITE_NAME} - 行业日报`,
     link: `${origin}/report`,
     selfLink: `${origin}/feed/daily.xml`,
-    description: '保理与供应链金融行业日报，每天 18:00（北京时间）一期',
+    description: '供应链金融行业日报，每天 18:00（北京时间）一期',
     items,
   });
 
@@ -190,7 +190,7 @@ export async function buildWeeklyFeed(request: NextRequest): Promise<Response> {
     title: `${SITE_NAME} - 周度复盘`,
     link: `${origin}/report/weekly`,
     selfLink: `${origin}/feed/weekly.xml`,
-    description: '保理与供应链金融行业周报，每周日 18:00（北京时间）一期',
+    description: '供应链金融行业周报，每周日 18:00（北京时间）一期',
     items,
   });
 
@@ -231,7 +231,7 @@ export async function buildMonthlyFeed(request: NextRequest): Promise<Response> 
     title: `${SITE_NAME} - 月度观察`,
     link: `${origin}/report/monthly`,
     selfLink: `${origin}/feed/monthly.xml`,
-    description: '保理与供应链金融行业月报，每月最后一天 18:00（北京时间）一期',
+    description: '供应链金融行业月报，每月最后一天 18:00（北京时间）一期',
     items,
   });
 

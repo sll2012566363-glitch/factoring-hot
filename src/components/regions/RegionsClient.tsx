@@ -78,7 +78,7 @@ export default function RegionsClient({
       <section className="rail-card rail-subscribe">
         <span className="rail-kicker"><Globe2 size={13} /> 区域观察</span>
         <h2>同一套监管，<br />不同的落地节奏。</h2>
-        <p>按省市看保理与供应链金融的真实进展，而不是只看全国口径。</p>
+        <p>按省市看供应链金融的真实进展，而不是只看全国口径。</p>
       </section>
       <section className="rail-card">
         <span className="rail-kicker">怎么看</span>
@@ -101,7 +101,7 @@ export default function RegionsClient({
         <p className="page-eyebrow">Regional watch · Factoring map</p>
         <h1 className="page-title">区域观察</h1>
         <p className="page-description">
-          保理不是均匀分布的行业。这里按省市汇总地方监管、协会与产业动作，先看哪些地方在动，再看动了什么。
+          供应链金融不是均匀分布的行业。这里按省市汇总地方监管、协会与产业动作，先看哪些地方在动，再看动了什么。
         </p>
       </header>
 
@@ -143,7 +143,7 @@ export default function RegionsClient({
           <section className="region-section-head">
             <div>
               <p className="page-eyebrow">Core regions</p>
-              <h2 className="section-title">保理最活跃的地方</h2>
+              <h2 className="section-title">供应链金融最活跃的地方</h2>
             </div>
             <p>按近 7 日资讯量排序，结合行业组织密度与业务体量做编辑判断。</p>
           </section>

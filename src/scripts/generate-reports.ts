@@ -176,7 +176,7 @@ export async function generateDailyReport(dateStr?: string) {
   const report = {
     id: `daily-${date}`,
     report_date: date,
-    report_title: `${date} 保理日报`,
+    report_title: `${date} 供应链金融日报`,
     sections,
     total_articles: shownCount,
     executive_summary: articles.length > 0
@@ -256,7 +256,7 @@ export async function generateWeeklyReport(year: number, week: number) {
     id: `weekly-${year}-W${week}`,
     year,
     week_number: week,
-    report_title: `${year}年第${week}周 保理与供应链金融行业周报`,
+    report_title: `${year}年第${week}周 供应链金融行业周报`,
     report_date_range: {
       start: startDate.toISOString().split('T')[0],
       end: new Date(endDate.getTime() - 86400000).toISOString().split('T')[0],
@@ -367,7 +367,7 @@ export async function generateMonthlyReport(year: number, month: number) {
     : '0';
 
   const executiveSummary = [
-    `${year}年${month}月，保理与供应链金融研究中心共收录${articles.length}篇有正文行业资讯。`,
+    `${year}年${month}月，供应链金融研究中心共收录${articles.length}篇有正文行业资讯。`,
     `其中前沿解读${byCategory('frontier').length}篇，行业前沿模式${byCategory('industry_model').length}篇，前沿监管新闻${byCategory('regulatory').length}篇，前沿争议解决${byCategory('dispute').length}篇，前沿规范文件${byCategory('normative').length}篇。`,
     `本月文章平均评分${avgScore}分。`,
   ].join('');
@@ -376,7 +376,7 @@ export async function generateMonthlyReport(year: number, month: number) {
     id: `monthly-${year}-${month}`,
     year,
     month,
-    report_title: `供应链和供应链金融前沿${year}年${monthName(month)}月刊`,
+    report_title: `供应链金融前沿${year}年${monthName(month)}月刊`,
     report_date_range: {
       start: startDate.toISOString().split('T')[0],
       end: new Date(endDate.getTime() - 86400000).toISOString().split('T')[0],

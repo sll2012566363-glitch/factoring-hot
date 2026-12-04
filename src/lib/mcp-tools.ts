@@ -59,7 +59,7 @@ export const MCP_TOOLS: McpTool[] = [
   {
     name: 'factoring_get_latest',
     description:
-      '取保理与供应链金融行业的最新资讯。默认返回过去 24 小时的精选；可放宽到最近 7 天或全部终审动态。'
+      '取供应链金融行业的最新资讯。默认返回过去 24 小时的精选；可放宽到最近 7 天或全部终审动态。'
       + '每条含标题、发布时间、信源、摘要、站内阅读链接与原文链接。',
     inputSchema: {
       type: 'object',
@@ -107,7 +107,7 @@ export const MCP_TOOLS: McpTool[] = [
       return renderArticles(
         data || [],
         origin,
-        `## 保理 HOT · 过去 ${window === '24h' ? '24 小时' : '7 天'}${scope}的${label}`,
+        `## 供应链金融 HOT · 过去 ${window === '24h' ? '24 小时' : '7 天'}${scope}的${label}`,
       );
     },
   },
@@ -198,7 +198,7 @@ export const MCP_TOOLS: McpTool[] = [
         `   站内阅读：${origin}/article/${c.primary_article_id}`,
       ].filter(Boolean).join('\n'));
 
-      return `## 保理 HOT · 近 7 天热点事件\n\n${lines.join('\n\n')}`;
+      return `## 供应链金融 HOT · 近 7 天热点事件\n\n${lines.join('\n\n')}`;
     },
   },
   {

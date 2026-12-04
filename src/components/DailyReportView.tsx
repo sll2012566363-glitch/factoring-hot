@@ -91,7 +91,7 @@ export function DailyReportView({ report, articlesBySection }: DailyReportViewPr
     <article className="rpt">
       <header className="rpt-masthead">
         <p className="rpt-eyebrow">DAILY BRIEFING</p>
-        <h2 className="rpt-title">{report.report_title || `${report.report_date} 保理日报`}</h2>
+        <h2 className="rpt-title">{report.report_title || `${report.report_date} 供应链金融日报`}</h2>
         <div className="rpt-sub">
           <span>本期展示 {report.total_articles} 篇</span>
           <span>今日新增 {todayCount} 篇</span>

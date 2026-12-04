@@ -16,7 +16,7 @@ const supabase = createClient(
 const HOME_LIMIT = 120;
 
 async function getArticles(): Promise<{ full: Article[]; sourceOnly: Article[]; lastFetchedAt: string | null; events: EventCluster[] }> {
-  // 保理是垂直行业，多源事件天然稀疏（一天可能仅 1-2 件），故不限制天数：
+  // 供应链金融是垂直行业，多源事件天然稀疏（一天可能仅 1-2 件），故不限制天数：
   // 取最近的多源事件，卡片上标注事件日期，不承诺"今日"。
   const [{ data: selected, error }, { data: sources }, { data: clusters }] = await Promise.all([
     supabase

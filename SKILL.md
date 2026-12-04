@@ -9,11 +9,11 @@ description: >
 version: 1.0.0
 ---
 
-# Factoring HOT — Industry News Skill
+# Supply Chain Finance HOT — Industry News Skill
 
 ## Overview
 
-Factoring HOT aggregates and scores news from 48 authoritative sources (government
+Supply Chain Finance HOT aggregates and scores news from 48 authoritative sources (government
 regulators, industry associations, financial media, think tanks, exchanges) in the
 Chinese factoring and supply-chain finance industry. It provides daily/weekly/monthly
 reports, hot topic rankings, and real-time article feeds with AI-powered scoring across
@@ -86,7 +86,7 @@ Get today's daily report (or a specific date with `?date=YYYY-MM-DD`).
 ```json
 {
   "date": "2026-07-05",
-  "title": "2026-07-05 保理行业日报",
+  "title": "2026-07-05 供应链金融日报",
   "executiveSummary": "今日收录38条资讯，政策监管类12条...",
   "sections": [...],
   "totalArticles": 38

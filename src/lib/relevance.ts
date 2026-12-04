@@ -32,6 +32,16 @@ export const CORE_TOPIC_KEYWORDS = [
   '供应链金融', '供应链融资', '供应链ABS', '保理ABS', '应收账款融资', '应收账款转让',
   '应收账款质押', '供应链票据', '动产融资统一登记', '中登网',
   '融资租赁', '金融租赁', '售后回租', '租赁物', '租赁资产', '租赁业务', '设备融资',
+  // —— 2026-12-04 补漏 ——
+  // 裸「保理」此前不在核心词表里，于是「XX保理行业分析」「保理业发展报告」这类
+  // 标题被判「缺核心主题」直接丢弃（实测「联合资信：2026年保理行业分析」被误杀）。
+  // 「保理」本身已经足够垂直，不必再靠修饰词限定。
+  '保理',
+  // 清欠／账款治理：供应链金融的政策主战场，标题往往不出现「保理」二字，
+  // 但它决定的正是应收账款能不能按期回收——这是本站必须覆盖的议题。
+  '清欠', '账款清欠', '拖欠账款', '拖欠中小企业账款', '回款难', '账款拖欠',
+  // 电子单证／电子债权凭证：供应链金融的基础设施口径。
+  '电子单证', '电子凭证', '电子债权凭证', '供应链创新与应用',
 ];
 
 const TOPIC_COMBINATIONS = [
@@ -54,6 +64,9 @@ const BROAD_TOPIC_COMBINATIONS = [
   ['ABS|ABN|资产证券化|资产支持证券|资产支持票据', '应收|租赁|票据|供应链|基础设施|企业融资'],
   ['贸易', '融资|结算|信用|供应链|应收|账期|保理'],
   ['保函|国际结算|跨境结算', '贸易|融资|供应链|应收|信用'],
+  // 2026-12-04 补：上下游景气与宏观价格。不直接入选，只进候选池由预筛终审——
+  // 上游价格与开工决定存货融资的押品价值，工业利润决定应收账款的质量。
+  ['PMI|采购经理指数|生产资料市场价格|景气指数|工业企业利润|社会融资规模', '流通|制造|工业|价格|指数|行业|经济|中小企业'],
 ];
 
 /** 保理、供应链金融、融资租赁的直接词或业务词组合。 */
@@ -182,6 +195,20 @@ export function keywordScore(text: string): number {
   return score;
 }
 
+/**
+ * 核心主题词字面命中的加分。
+ *
+ * 为什么需要这一步：CORE_TOPIC_KEYWORDS 与 STRONG_KEYWORDS 是两张各自维护的表，
+ * 只有同时出现在两张表里才拿得到分。于是「回款难」「电子单证」「清欠」这类
+ * 2026-12-04 新补进来的核心词，虽然已经判定「属于本站业务范围」，
+ * 却因为不在 STRONG 表里而得 0 分，最后还是被丢掉——同一个判断做了两遍，
+ * 口径必然漂。这里让「命中核心主题词」本身就等于达标。
+ */
+function coreKeywordBonus(text: string): number {
+  if (!text) return 0;
+  return CORE_TOPIC_KEYWORDS.some(keyword => text.includes(keyword)) ? 2 : 0;
+}
+
 export interface RelevanceResult {
   relevant: boolean;
   method: 'keyword' | 'llm' | 'skipped';
@@ -201,7 +228,7 @@ async function llmJudge(
   const model = process.env.LLM_MODEL || 'deepseek-chat';
   if (!apiKey) throw new Error('缺少 LLM_API_KEY / DEEPSEEK_API_KEY');
 
-  const prompt = `你是保理与供应链金融领域的内容审核专家。判断文章是否"真正属于"保理/供应链金融行业的实质资讯。
+  const prompt = `你是供应链金融领域的内容审核专家。判断文章是否"真正属于"供应链金融（含商业保理、应收账款融资）的实质资讯。
 
 【判为相关】满足之一：
 - 主体是保理业务、应收账款融资/转让、供应链金融、商业保理、银行保理、融资租赁、债权转让、供应链ABS、动产融资统一登记(中登)、反向保理、保兑仓等
@@ -278,7 +305,7 @@ export async function isRelevant(
     return { relevant: false, method: 'skipped', score: 1 };
   }
 
-  const score = keywordScore(text);
+  const score = keywordScore(text) + coreKeywordBonus(text);
 
   if (score >= 2) {
     return { relevant: true, method: 'keyword', score };

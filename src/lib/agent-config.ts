@@ -5,7 +5,7 @@
  * 都从这里取数据。任一处改了地址或参数，其它几处跟着变——避免文档和实现各说各的。
  */
 
-export const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '保理 HOT';
+export const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || '供应链金融 HOT';
 export const API_VERSION = '2.0.0';
 /** 对外文档里展示的正式域名。Vercel 部署已停用，默认值改成当前的云托管域名。 */
 export const DEFAULT_ORIGIN =
@@ -40,7 +40,7 @@ export interface CategoryDoc {
 /** 五个栏目 = 评分五维度。id 同时是 API 的 category 参数值。 */
 export const CATEGORIES: CategoryDoc[] = [
   { id: 'frontier', name: '前沿解读', desc: '业务模式、政策与趋势的深度解读' },
-  { id: 'industry_model', name: '行业前沿模式', desc: '保理与供应链金融的新业务模式' },
+  { id: 'industry_model', name: '行业前沿模式', desc: '供应链金融的新业务模式' },
   { id: 'regulatory', name: '前沿监管新闻', desc: '监管机构、地方政府与协会动态' },
   { id: 'dispute', name: '前沿争议解决', desc: '诉讼、裁判与风险处置' },
   { id: 'normative', name: '前沿规范文件', desc: '办法、指引与团体标准原文' },

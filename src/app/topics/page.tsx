@@ -210,7 +210,7 @@ export default async function TopicsPage() {
           <p className="page-eyebrow">Topic tracking · Events &amp; issues</p>
           <h1 className="page-title">主题追踪</h1>
           <p className="page-description">
-            围绕保理、供应链金融与融资租赁分两层归类：先看被多家媒体同时报道的单一事件，
+            围绕供应链金融、保理与融资租赁分两层归类：先看被多家媒体同时报道的单一事件，
             再看同一议题下陆续出现的多条行业动态。
           </p>
         </div>

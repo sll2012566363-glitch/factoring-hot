@@ -11,9 +11,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const origin = originFromHeaders(request.headers);
 
-  const body = `# 安装「保理 HOT」Skill
+  const body = `# 安装「供应链金融 HOT」Skill
 
-这是一个只读的资讯查询 Skill，安装后可以用大白话问保理与供应链金融行业的新闻、政策与日报。
+这是一个只读的资讯查询 Skill，安装后可以用大白话问供应链金融行业的新闻、政策与日报。
 
 - 版本：${API_VERSION}
 - 数据来源：${origin}

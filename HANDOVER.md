@@ -1,4 +1,4 @@
-# 保理 HOT — 项目交接文档
+# 供应链金融 HOT — 项目交接文档
 
 > 最后更新：2026-08-27  
 > 线上地址：https://factoring-hot.vercel.app  
@@ -9,7 +9,7 @@
 
 ## 一、项目概述
 
-保理 HOT 是一个面向中国保理与供应链金融行业的资讯聚合平台。系统自动从 48 个权威信源（政府监管机构、行业协会、金融媒体、智库、交易所）抓取文章，通过 AI 五维度评分系统打分，按话题聚类，并自动生成日报/周报/月刊。
+供应链金融 HOT 是一个面向中国供应链金融行业的资讯聚合平台。系统自动从 140 个信源定义中抓取（在采 110+）（政府监管机构、行业协会、金融媒体、智库、交易所）抓取文章，通过 AI 五维度评分系统打分，按话题聚类，并自动生成日报/周报/月刊。
 
 **核心数据流：**
 ```
@@ -40,7 +40,7 @@
 factoring-hot/
 ├── config/
 │   ├── scoring.json          # 五维度评分配置 + 日报板块配置
-│   └── sources.json          # 48个信源定义（id/name/url/type/category/priority/rss/selector/active）
+│   └── sources.json          # 140 个信源定义（id/name/url/type/category/priority/rss/selector/active）
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx          # 首页 - 热榜（按日期分组时间线）
@@ -86,7 +86,7 @@ factoring-hot/
 │   │   └── public-api-utils.ts # 公开API工具（限流/ETag/游标/RSS构建）
 │   ├── scripts/              # ⭐ 管道脚本（GitHub Actions 调用）
 │   │   ├── run-pipeline.ts   # 管道入口：6步串行、失败即停
-│   │   ├── fetch-sources.ts  # Step 1: 从48个信源抓取文章
+│   │   ├── fetch-sources.ts  # Step 1: 从在采信源抓取文章
 │   │   ├── pre-filter.ts     # Step 2: 关键词+LLM相关性过滤
 │   │   ├── enrich-articles.ts # Step 3: 正文补全+日期提取
 │   │   ├── llm-score.ts      # Step 4: LLM五维度评分
@@ -142,7 +142,7 @@ GitHub Actions 每小时执行一次 `run-pipeline.ts`，5步串行：
 
 | 步骤 | 脚本 | 功能 | 耗时 |
 |---|---|---|---|
-| 1 | fetch-sources.ts | 遍历48个信源，RSS/HTML抓取，去重入库 | ~3min |
+| 1 | fetch-sources.ts | 遍历在采信源，RSS/HTML抓取，去重入库 | ~3min |
 | 2 | pre-filter.ts | 关键词匹配 + LLM批量相关性判断，标记 pre_filtered | ~5min |
 | 3 | enrich-articles.ts | 实时抓取文章全文，补全 excerpt 和 pub_date | ~10min |
 | 4 | llm-score.ts | LLM 五维度评分（每维度0-20，总分0-100），写入 score/score_dimensions/ai_reason | ~10min |
@@ -187,7 +187,7 @@ VERCEL_TOKEN=...
 
 # 站点
 NEXT_PUBLIC_SITE_URL=https://factoring-hot.vercel.app
-NEXT_PUBLIC_SITE_NAME=保理 HOT
+NEXT_PUBLIC_SITE_NAME=供应链金融 HOT
 ```
 
 **GitHub Actions Secrets 需要同步配置以上所有变量。**

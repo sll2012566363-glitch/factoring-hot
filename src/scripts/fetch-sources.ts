@@ -9,7 +9,16 @@ import { keepProcessAlive } from '../lib/keep-process-alive';
 import { readHtmlResponse } from '../lib/http-text';
 import { isScriptInvoked } from '../lib/script-entry';
 
-import { AUTO_PAUSE_MARKER, describeSourceError, shouldAutoPause } from '../lib/source-health';
+import {
+  AUTO_PAUSE_MARKER,
+  classifyFetchFailure,
+  describeSourceError,
+  isAutoPaused,
+  isProbeDue,
+  shouldAutoPause,
+  stripAutoPauseMarker,
+  type FetchFailureKind,
+} from '../lib/source-health';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -29,6 +38,35 @@ const HISTORICAL_LOOKBACK_DAYS = 60;
 const SOURCE_FAILURE_ALERT_THRESHOLD = 3;
 const SOURCE_FAILURE_HARD_THRESHOLD = 12;
 
+/**
+ * 连接层失败在同一次运行内的重试次数与退避。
+ *
+ * 只重试连接层（DNS 抖动、连接被重置、超时、5xx）：这类失败隔几秒大概率就通了，
+ * 直接记一次失败太浪费——原来的口径里一次瞬断和一次 404 等价，5 次就停。
+ * 内容层（选择器失效、4xx）不重试，重试一百次也是同一个结果。
+ */
+const FETCH_RETRY_TIMES = 2;
+const FETCH_RETRY_BACKOFF_MS = [1_500, 4_000];
+
+/**
+ * 把 undici 的 `fetch failed` 还原成有用的错误。
+ *
+ * Node 的 fetch 在网络层失败时只抛一句 `TypeError: fetch failed`，
+ * 真正的原因（ENOTFOUND / ECONNRESET / 证书过期…）藏在 error.cause 里。
+ * 不把 cause 带出来的话，日志里只剩五个字：既判断不了是 DNS 还是对方挂了，
+ * 也没法据此决定该不该重试——2026-12-04 排查 18 个信源被误停时，
+ * 就是被这五个字卡住，只能靠翻 8 万行 Actions 日志反推。
+ */
+function describeFetchError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = (error as Error & { cause?: { code?: unknown; message?: unknown } }).cause;
+  const code = typeof cause?.code === 'string' ? cause.code : null;
+  const causeMessage = typeof cause?.message === 'string' ? cause.message : null;
+  if (code && !error.message.includes(code)) return `${error.message} [${code}]`;
+  if (causeMessage && !error.message.includes(causeMessage)) return `${error.message} (${causeMessage})`;
+  return error.message;
+}
+
 interface Source {
   id: string;
   name: string;
@@ -41,6 +79,8 @@ interface Source {
   selector: string | null;
   active: boolean;
   consecutive_failures?: number | null;
+  last_fetch_error?: string | null;
+  last_fetched_at?: string | null;
 }
 
 interface Article {
@@ -120,7 +160,7 @@ async function fetchRSS(source: Source): Promise<Article[]> {
         };
       });
   } catch (error) {
-    throw new Error(`RSS failed: ${(error as Error).message}`);
+    throw new Error(`RSS failed: ${describeFetchError(error)}`);
   }
 }
 
@@ -174,7 +214,7 @@ async function fetchDahecube(source: Source): Promise<Article[]> {
     }
     console.log(`✓ API: ${articles.length} articles from ${source.name}`);
   } catch (error) {
-    throw new Error(`API failed: ${(error as Error).message}`);
+    throw new Error(`API failed: ${describeFetchError(error)}`);
   }
   return articles;
 }
@@ -214,7 +254,7 @@ async function fetch36kr(source: Source): Promise<Article[]> {
     }
     console.log(`✓ API: ${articles.length} articles from ${source.name}`);
   } catch (error) {
-    throw new Error(`API failed: ${(error as Error).message}`);
+    throw new Error(`API failed: ${describeFetchError(error)}`);
   }
   return articles;
 }
@@ -250,7 +290,7 @@ async function fetchCcxi(source: Source): Promise<Article[]> {
     }
     console.log(`✓ API: ${articles.length} articles from ${source.name}`);
   } catch (error) {
-    throw new Error(`API failed: ${(error as Error).message}`);
+    throw new Error(`API failed: ${describeFetchError(error)}`);
   }
   return articles;
 }
@@ -292,7 +332,7 @@ async function fetchShanghaiScfa(source: Source): Promise<Article[]> {
     }
     console.log(`✓ API: ${articles.length} articles from ${source.name}`);
   } catch (error) {
-    throw new Error(`API failed: ${(error as Error).message}`);
+    throw new Error(`API failed: ${describeFetchError(error)}`);
   }
   return articles;
 }
@@ -345,7 +385,7 @@ async function fetchNfra(source: Source): Promise<Article[]> {
     }
     console.log(`✓ API: ${articles.length} articles from ${source.name}`);
   } catch (error) {
-    throw new Error(`API failed: ${(error as Error).message}`);
+    throw new Error(`API failed: ${describeFetchError(error)}`);
   }
   return articles;
 }
@@ -528,24 +568,65 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
     console.log(`✓ HTML: ${limited.length} articles from ${source.name} (首页+分页)`);
     return limited;
   } catch (error) {
-    throw new Error(`HTML failed: ${(error as Error).message}`);
+    throw new Error(`HTML failed: ${describeFetchError(error)}`);
   }
 }
 
-export async function runFetch() {
-  console.log('🚀 Starting factoring-hot fetch...\n');
+/**
+ * 被自动暂停的源，这一轮该不该放行试探。
+ *
+ * 只认带 [自动暂停] 标记的：人工停用的源（运营主动关掉的）不该被脚本偷偷拉起来。
+ * 退避的基准按当初停掉它的那一层算——内容层的源改版后重试也没用，
+ * 每小时去敲一次只是白打扰；连接层的源则值得早点再试。
+ */
+async function loadProbeCandidates(now: number = Date.now()): Promise<Source[]> {
+  const { data, error } = await supabase
+    .from('sources')
+    .select('*')
+    .eq('active', false)
+    .like('last_fetch_error', `${AUTO_PAUSE_MARKER}%`);
 
-  const { data: sources, error } = await supabase
+  if (error) {
+    console.warn(`⚠ 读取自动暂停信源失败，本轮不做半开试探：${error.message}`);
+    return [];
+  }
+
+  return ((data || []) as Source[]).filter((row) => {
+    if (!isAutoPaused(false, row.last_fetch_error)) return false;
+    const kind = classifyFetchFailure(stripAutoPauseMarker(row.last_fetch_error));
+    return isProbeDue(row.consecutive_failures ?? 0, row.last_fetched_at, kind, now);
+  });
+}
+
+export async function runFetch() {
+  console.log('🚀 Starting supply-chain-finance fetch...\n');
+
+  const { data: activeSources, error } = await supabase
     .from('sources')
     .select('*')
     .eq('active', true);
 
-  if (error || !sources) {
+  if (error || !activeSources) {
     console.error('Failed to fetch sources:', error);
     throw error;
   }
 
-  console.log(`📡 Fetching from ${sources.length} active sources...\n`);
+  // 半开试探：被自动暂停的源不是永久放弃。
+  //
+  // 原来的做法是 active=false 之后再不碰它，只能等到有人发现并点「恢复」——
+  // 结果是 18 个政府站点因为一次 50 分钟的网络抖动被停了整整一天以上，
+  // 而同一时段自愈的源（江苏、新疆、北京）反倒没事。这等于「谁运气差谁被淘汰」。
+  //
+  // 现在按指数退避放行一次：停下后 1h 试一次，还不行就 2h、4h、8h、24h。
+  // 好站最长 1 小时就能自己回来，坏站一天最多被打扰一次，不会来回抖动。
+  const probeCandidates = await loadProbeCandidates();
+  const sources = [...(activeSources as Source[]), ...probeCandidates];
+
+  console.log(
+    `📡 Fetching from ${activeSources.length} active sources` +
+      (probeCandidates.length ? ` + ${probeCandidates.length} 半开试探（此前被自动暂停）` : '') +
+      '...\n'
+  );
 
   let totalArticles = 0;
   let sourcesWithArticles = 0;
@@ -554,37 +635,55 @@ export async function runFetch() {
 
   // The first update works against the old schema too. Extended telemetry is
   // best-effort until the accompanying migration has been applied.
-  async function recordHealth(source: Source, outcome: 'success' | 'error', fetched: number, inserted: number, message?: string) {
+  async function recordHealth(
+    source: Source,
+    outcome: 'success' | 'error',
+    fetched: number,
+    inserted: number,
+    message?: string,
+    kind?: FetchFailureKind
+  ) {
     const now = new Date().toISOString();
     await supabase.from('sources').update({ last_fetched_at: now }).eq('id', source.id);
     if (extendedHealthColumnsAvailable === false) return;
 
     let payload: Record<string, unknown>;
     if (outcome === 'success') {
+      const resumed = !source.active && isAutoPaused(false, source.last_fetch_error);
       payload = {
         last_fetch_status: outcome,
         last_fetch_error: null,
         last_fetch_article_count: fetched,
         last_fetch_new_article_count: inserted,
         consecutive_failures: 0,
+        // 半开试探成功 = 这个源回来了，重新纳入采集。
+        // 少了这一句，试探就只是白抓一次：内容抓到了，active 还停在 false。
+        ...(resumed ? { active: true } : {}),
       };
+      if (resumed) console.log(`  ♻  ${source.name} 半开试探成功，已自动恢复采集`);
     } else {
       const failures = (source.consecutive_failures || 0) + 1;
-      const autoPause = shouldAutoPause(failures);
+      const resolved: FetchFailureKind = kind || classifyFetchFailure(message);
+      const autoPause = shouldAutoPause(failures, resolved);
       payload = {
         last_fetch_status: outcome,
         // 自动暂停时把原因写成前缀，后台「信源健康」据此识别「已暂停」。
         // 不新增列，是为了不必为了这个功能再跑一次内容库迁移。
-        last_fetch_error: describeSourceError(failures, message),
+        last_fetch_error: describeSourceError(failures, message, resolved),
         last_fetch_article_count: fetched,
         last_fetch_new_article_count: inserted,
         consecutive_failures: failures,
         // 达到阈值就停用这个源：坏掉的源反复重试只会把错误内容放大。
+        // 阈值按失败层级取（连接层 12 次、内容层 5 次），见 lib/source-health。
         ...(autoPause ? { active: false } : {}),
       };
       if (autoPause) {
         // 带上标记前缀，运维在 Actions 日志里 grep「自动暂停」就能找到所有被停用的源
-        console.warn(`  ⏸  ${AUTO_PAUSE_MARKER} ${source.name} 连续失败 ${failures} 次（后台「信源健康」可恢复）`);
+        const layer = resolved === 'connection' ? '连接层' : '内容层';
+        console.warn(
+          `  ⏸  ${AUTO_PAUSE_MARKER} ${source.name} 连续失败 ${failures} 次（${layer}，` +
+            `1 小时后半开试探；后台「信源健康」也可立即恢复）`
+        );
       }
     }
 
@@ -606,17 +705,41 @@ export async function runFetch() {
   const SOURCE_CONCURRENCY = 6;
   const queue = [...(sources as Source[])];
 
+  async function fetchOnce(source: Source): Promise<Article[]> {
+    if (API_FETCHERS[source.id]) return API_FETCHERS[source.id](source);
+    if (source.rss) return fetchRSS(source);
+    return fetchHtmlContent(source);
+  }
+
+  /**
+   * 抓一个源，连接层失败自动重试。
+   *
+   * 这就是 18 个信源被误停的直接成因：原来 fetch failed 一次就算一次失败，
+   * 而这类失败大多是 DNS 抖动或连接被重置，隔一两秒重来一次就好了。
+   */
+  async function fetchWithRetry(source: Source): Promise<Article[]> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fetchOnce(source);
+      } catch (error) {
+        const message = describeFetchError(error);
+        const retriable =
+          classifyFetchFailure(message) === 'connection' && attempt < FETCH_RETRY_TIMES;
+        if (!retriable) throw error;
+        const wait = FETCH_RETRY_BACKOFF_MS[attempt] ?? 4_000;
+        console.warn(
+          `  ↻ ${source.name} 连接层失败，${wait}ms 后第 ${attempt + 1} 次重试：${message.slice(0, 90)}`
+        );
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  }
+
   async function processSource(source: Source) {
     try {
       let articles: Article[] = [];
 
-      if (API_FETCHERS[source.id]) {
-        articles = await API_FETCHERS[source.id](source);
-      } else if (source.rss) {
-        articles = await fetchRSS(source);
-      } else {
-        articles = await fetchHtmlContent(source);
-      }
+      articles = await fetchWithRetry(source);
       const fetchedCount = articles.length;
 
     // 相关性闸门 + 未来日期拦截（治本：过滤不相关与未来日期文章）
@@ -677,8 +800,10 @@ export async function runFetch() {
       await recordHealth(source, 'success', fetchedCount, insertedCount);
     } catch (err) {
       failedSources++;
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`✗ Source failed for ${source.name}: ${message}`);
+      const message = describeFetchError(err);
+      const kind = classifyFetchFailure(message);
+      const layerLabel = kind === 'connection' ? '连接层' : '内容层';
+      console.error(`✗ Source failed for ${source.name} [${layerLabel}]: ${message}`);
       const failures = (source.consecutive_failures || 0) + 1;
       if (failures >= SOURCE_FAILURE_ALERT_THRESHOLD) {
         unhealthySources.push({ name: source.name, failures, error: message.substring(0, 180) });
@@ -686,7 +811,7 @@ export async function runFetch() {
       if (failures >= SOURCE_FAILURE_HARD_THRESHOLD) {
         console.error(`🚨 Critical source outage: ${source.name} has failed ${failures} consecutive times.`);
       }
-      await recordHealth(source, 'error', 0, 0, message);
+      await recordHealth(source, 'error', 0, 0, message, kind);
     }
   }
 
