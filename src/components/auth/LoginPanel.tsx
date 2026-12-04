@@ -102,6 +102,17 @@ export default function LoginPanel({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, inline, onClose]);
 
+  // 弹窗打开时锁住背景滚动。不锁的话滚轮会滚到底下的文章，
+  // 关掉弹窗时阅读位置已经跑掉了。inline 是页面内嵌表单，不该锁。
+  useEffect(() => {
+    if (inline || !open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [inline, open]);
+
   async function loadWechatQr() {
     // 平台的授权中转只接受已注册的 https 域名，回调地址写成 localhost 会直接 400。
     // 所以本地预览时不报"二维码生成失败"这种误导信息，直接说清楚原因。

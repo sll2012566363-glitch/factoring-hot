@@ -48,7 +48,10 @@ export default function Header() {
               className="search"
               onSubmit={(event) => {
                 event.preventDefault();
-                router.push('/all');
+                // 关键词必须带过去：原来只 push('/all')，用户输了词却被丢掉，
+                // 搜索框等于摆设。空词时仍进资料库，让人从全量开始挑。
+                const trimmed = keyword.trim();
+                router.push(trimmed ? `/all?q=${encodeURIComponent(trimmed)}` : '/all');
               }}
             >
               <input

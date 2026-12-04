@@ -59,7 +59,13 @@ export async function GET(request: NextRequest) {
   // 鉴权：必须配置 CRON_SECRET 且请求携带正确 Bearer token（默认 closed）
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
-    return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 503 });
+    // 没配密钥 = 这个入口没启用。对外只说「未启用」，别把环境变量名报给调用方；
+    // 运维要看的原因留在服务端日志里。原来返回 503 会让人误以为是服务故障、值得重试。
+    console.error('cron/run-pipeline: CRON_SECRET 未配置，接口处于关闭状态');
+    return NextResponse.json(
+      { error: '定时任务接口未启用。', code: 'cron_disabled' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
   // 密钥两种带法都认：`Authorization: Bearer` 与自定义头 `x-cron-secret`。
   // 为什么要有第二种：本站的云网关会**替换** Authorization（换成它自己的内部凭证），

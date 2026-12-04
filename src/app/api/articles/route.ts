@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireInternalApiKey } from '@/lib/api-auth';
 import { checkRateLimit } from '@/lib/public-api-utils';
-import { partitionByContentQuality } from '@/lib/content-quality';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,12 +20,14 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(Math.max(Number.isNaN(limitRaw) ? 40 : limitRaw, 1), 100);
   const offset = Math.max(Number.isNaN(offsetRaw) ? 0 : offsetRaw, 0);
   
-  // 列表不返回 content_html（单条可达 30KB+，500 条能把响应撑到数 MB）；
-  // content 只用于卡片摘要降级与搜索，截断后返回
+  // 列表不返回 content_html（单条可达 30KB+，500 条能把响应撑到数 MB），
+  // 所以这里连查都不查它——原来 select 了再 `content_html: undefined` 丢掉，
+  // 等于让数据库白搬几 MB 数据过来，单次请求要 3~8 秒。
+  // content 仍保留：卡片摘要降级要用，返回前会截到 300 字。
   let query = supabase
     .from('articles')
     .select(
-      'id, title, link, excerpt, content, content_html, source_name, category, score, pub_date, ai_reason, scoring_method, score_dimensions, cover_image, created_at',
+      'id, title, link, excerpt, content, source_name, category, score, pub_date, ai_reason, scoring_method, score_dimensions, cover_image, created_at',
       { count: 'exact' }
     )
     // pre-filter.ts（hourly pipeline 2/5步）判不相关的文章排除展示——
@@ -34,12 +35,14 @@ export async function GET(request: NextRequest) {
     .eq('pre_filtered', true)
     .eq('status', 'selected')
     .eq('is_selected', true)
+    // 正文质量改由库里的 content_quality 判（pipeline 已算好），
+    // 不再把 500 篇正文拉回应用层跑正则——那是这个接口最贵的一段。
+    .eq('content_quality', 'full')
     // 全部动态是实时资料库，发布时间应优先于评分。
     .order('pub_date', { ascending: false })
     .order('score', { ascending: false })
-    // Filter after retrieval so an excluded source-only item never consumes a
-    // page slot and falsely ends infinite scrolling early.
-    .limit(500);
+    // 分页交给数据库，别取 500 条再在内存里切片
+    .range(offset, offset + limit - 1);
   
   if (date) {
     query = query.gte('pub_date', date).lte('pub_date', date + 'T23:59:59');
@@ -55,19 +58,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // The internal-detail feed never promises an article unless its stored body
-  // meets the same full-text contract as the home page.
-  const fullArticles = partitionByContentQuality(articles || []).full;
-  const page = fullArticles.slice(offset, offset + limit);
-  const slim = page.map((a) => ({
+  const slim = (articles || []).map((a) => ({
     ...a,
     content: a.content ? a.content.substring(0, 300) : a.content,
-    content_html: undefined,
   }));
 
   return NextResponse.json({
     articles: slim,
-    total: fullArticles.length,
+    // count 现在是真的在全量上算的，而且是库里算的；
+    // 原来取 500 条后用数组长度当 total，超过 500 就永远显示 500。
+    total: count ?? slim.length,
     date: date || 'all',
   });
 }

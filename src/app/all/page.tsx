@@ -1,11 +1,13 @@
 'use client';
 
 import { Search, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import AppShell from '@/components/AppShell';
-import { InlineSkeleton } from '@/components/PageSkeleton';
+import { InlineSkeleton, ListSkeleton } from '@/components/PageSkeleton';
 import ArticleCard from '@/components/ArticleCard';
 import Pagination from '@/components/Pagination';
+import { applyLibraryParams, readPage, readQuery, readSection } from '@/lib/library-params';
 import type { Article, Category } from '@/types';
 
 const PAGE_SIZE = 30;
@@ -42,16 +44,46 @@ function toArticle(item: any): Article {
   };
 }
 
-export default function AllArticles() {
-  const [selectedSection, setSelectedSection] = useState<string | null>(null);
+function AllArticlesInner() {
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.toString();
+
+  // 首屏直接用 URL 初始化：/all?q=xxx&category=frontier 打开、刷新都能还原
+  const [selectedSection, setSelectedSection] = useState<string | null>(() => readSection(searchParams.get('category')));
   const [articles, setArticles] = useState<Article[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [page, setPage] = useState(1);
+  const [searchQuery, setSearchQuery] = useState(() => readQuery(searchParams.get('q')));
+  const [page, setPage] = useState(() => readPage(searchParams.get('page')));
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const listTopRef = useRef<HTMLDivElement>(null);
+
+  // 顶部搜索框在 /all 页内提交时不会重新挂载本组件，只能靠参数变化把状态同步过来。
+  // 依赖用序列化后的字符串而不是 searchParams 对象：对象引用可能每次渲染都变，
+  // 那样正在输入的关键词会被 URL 里的旧值一次次覆盖掉。
+  useEffect(() => {
+    const params = new URLSearchParams(urlQuery);
+    setSearchQuery(readQuery(params.get('q')));
+    setSelectedSection(readSection(params.get('category')));
+    setPage(readPage(params.get('page')));
+  }, [urlQuery]);
+
+  // 反过来把当前筛选写回地址栏：刷新和复制链接都能还原。
+  // 用 replaceState 而不是路由跳转——每敲一个字都发一次 RSC 请求太重，
+  // 而且不该给「后退」塞满中间状态。
+  useEffect(() => {
+    const params = applyLibraryParams(new URLSearchParams(window.location.search), {
+      query: searchQuery,
+      section: selectedSection,
+      page,
+    });
+    const query = params.toString();
+    const target = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  }, [searchQuery, selectedSection, page]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -121,5 +153,17 @@ export default function AllArticles() {
       <Pagination page={page} totalPages={totalPages} onChange={changePage} />
       {!loading && !articles.length && <div className="library-empty"><strong>暂无匹配资料</strong><span>可以换一个关键词，或清除分类筛选。</span></div>}
     </AppShell>
+  );
+}
+
+/**
+ * useSearchParams 在静态预渲染阶段会挂起，必须用 Suspense 包一层；
+ * 这样页面仍然静态生成，参数在浏览器里读取，不必为读一个 ?q= 改成动态渲染。
+ */
+export default function AllArticles() {
+  return (
+    <Suspense fallback={<AppShell><ListSkeleton rows={6} /></AppShell>}>
+      <AllArticlesInner />
+    </Suspense>
   );
 }

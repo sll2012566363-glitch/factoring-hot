@@ -290,7 +290,7 @@ export default function AccountPage() {
             <section className="account-data">
               <h3>导出我的数据</h3>
               <p>
-                下载一个 JSON 文件，内含你的账号资料、全部点赞与阅读记录。
+                下载一个 JSON 文件，内含你的账号资料、全部收藏、点赞与阅读记录。
                 文件在你的浏览器里生成，不经过服务器，也不会发给任何第三方。
               </p>
               <div className="account-actions">
