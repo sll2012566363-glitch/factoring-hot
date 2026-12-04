@@ -2,7 +2,21 @@ import AppShell from '@/components/AppShell';
 import FeedbackForm from '@/components/FeedbackForm';
 import { FEEDBACK_REASONS as REASONS } from '@/lib/feedback-reasons';
 
-export default function FeedbackPage() {
+/** 文章页「本文有误」带上来的上下文。只接受白名单内的分类与 http(s) 地址。 */
+interface PageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+const first = (v: string | string[] | undefined): string =>
+  (Array.isArray(v) ? v[0] : v) || '';
+
+export default async function FeedbackPage({ searchParams }: PageProps) {
+  const sp = await searchParams;
+  const reason = REASONS.find((r) => r === first(sp.reason));
+  const title = first(sp.title).slice(0, 120);
+  const rawUrl = first(sp.url).slice(0, 300);
+  const contextUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : undefined;
+
   return (
     <AppShell>
         <header className="page-intro">
@@ -23,7 +37,11 @@ export default function FeedbackPage() {
           </ul>
         </section>
 
-        <FeedbackForm />
+        <FeedbackForm
+          defaultReason={reason}
+          contextTitle={title || undefined}
+          contextUrl={contextUrl}
+        />
         <div className="mt-4" id="github-issue">
         <a
           href="https://github.com/sll2012566363-glitch/factoring-hot/issues"

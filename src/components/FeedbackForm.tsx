@@ -4,12 +4,25 @@ import { useState } from 'react';
 import { cloud, type FeedbackInsert } from '@/lib/cloud';
 import { FEEDBACK_REASONS } from '@/lib/feedback-reasons';
 
+interface FeedbackFormProps {
+  /** 从文章页「本文有误」带过来的默认分类 */
+  defaultReason?: string;
+  /** 被反馈的文章标题，用于在表单顶部说明「你在反馈哪一篇」 */
+  contextTitle?: string;
+  /** 被反馈的页面地址；缺省时取当前地址 */
+  contextUrl?: string;
+}
+
 /**
  * 站内纠错表单——数据落到云服务数据库 feedback 表。
  * 表策略为 insert-only：匿名可提交，任何人都不能在浏览器里读取别人的反馈。
  */
-export default function FeedbackForm() {
-  const [category, setCategory] = useState<string>(FEEDBACK_REASONS[0]);
+export default function FeedbackForm({ defaultReason, contextTitle, contextUrl }: FeedbackFormProps = {}) {
+  const [category, setCategory] = useState<string>(
+    defaultReason && FEEDBACK_REASONS.some((r) => r === defaultReason)
+      ? defaultReason
+      : FEEDBACK_REASONS[0]
+  );
   const [content, setContent] = useState('');
   const [contact, setContact] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
@@ -31,7 +44,7 @@ export default function FeedbackForm() {
       const row: FeedbackInsert = {
         category,
         content: text,
-        page_url: typeof window === 'undefined' ? '' : window.location.href,
+        page_url: contextUrl || (typeof window === 'undefined' ? '' : window.location.href),
       };
       if (contact.trim()) row.contact = contact.trim().slice(0, 120);
 
@@ -71,6 +84,18 @@ export default function FeedbackForm() {
       <p className="text-sm text-[var(--muted)] mt-2">
         提交后会存入云端反馈表，不必先开 GitHub 账号；想公开讨论也可以用页面下方的 Issue 入口。
       </p>
+
+      {contextTitle && (
+        <p className="fb-context">
+          正在反馈：<strong>{contextTitle}</strong>
+          {contextUrl && (
+            <>
+              {' · '}
+              <a href={contextUrl} rel="noopener noreferrer">回到该页</a>
+            </>
+          )}
+        </p>
+      )}
 
       <form onSubmit={submit} className="fb-form">
         <label className="fb-field">

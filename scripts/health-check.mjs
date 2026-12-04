@@ -424,6 +424,107 @@ async function checkSitePages() {
   }
 }
 
+/**
+ * SEO 入口是否真的对外可用：robots / sitemap / 分享卡 / 文章页 canonical。
+ * 这几个文件平时没人点，坏了也不会有人报——但搜索引擎抓不到就等于站点从索引里消失。
+ */
+async function checkSeoSurface() {
+  checkCount++;
+  const problems = [];
+  const notes = [];
+  const get = async (path) => {
+    const res = await fetch(urlWithShare(path), { redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    return { res, body: await res.text() };
+  };
+
+  // robots.txt：要能取、要指向 sitemap、要挡住后台
+  try {
+    const { res, body } = await get('/robots.txt');
+    if (res.status !== 200) problems.push(`  · /robots.txt 返回 ${res.status}（抓取规则缺失）`);
+    else if (!/^\s*Sitemap:\s*https?:\/\//im.test(body)) problems.push('  · /robots.txt 没有 Sitemap 行，收录入口断了');
+    else if (!/^\s*Disallow:\s*\/admin/im.test(body)) problems.push('  · /robots.txt 未屏蔽 /admin');
+  } catch (e) {
+    problems.push(`  · /robots.txt 请求失败：${e.message.split('\n')[0]}`);
+  }
+
+  // sitemap.xml：不能为空，也不能混进本地地址
+  let firstArticle = null;
+  try {
+    const { res, body } = await get('/sitemap.xml');
+    if (res.status !== 200) problems.push(`  · /sitemap.xml 返回 ${res.status}（新文章不会被发现）`);
+    else {
+      const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+      const foreign = locs.filter((u) => !u.startsWith(SITE_URL));
+      if (locs.length < 10) problems.push(`  · /sitemap.xml 只有 ${locs.length} 条 URL，疑似降级成仅静态页`);
+      if (foreign.length) problems.push(`  · /sitemap.xml 有 ${foreign.length} 条非本站地址，例：${foreign[0]}`);
+      firstArticle = locs.find((u) => u.includes('/article/')) || null;
+      notes.push(`${locs.length} 条 URL`);
+    }
+  } catch (e) {
+    problems.push(`  · /sitemap.xml 请求失败：${e.message.split('\n')[0]}`);
+  }
+
+  // 分享卡：社交平台取不到就退化成无图卡片
+  try {
+    const res = await fetch(urlWithShare('/og.png'), { redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    const len = Number(res.headers.get('content-length') || 0);
+    const type = res.headers.get('content-type') || '';
+    if (res.status !== 200) problems.push(`  · /og.png 返回 ${res.status}（分享卡缺失）`);
+    else if (type && !type.startsWith('image/')) problems.push(`  · /og.png 的 Content-Type 是 ${type}`);
+    else if (len && len < 5000) problems.push(`  · /og.png 只有 ${len} 字节，疑似占位图`);
+    else notes.push(`分享卡 ${Math.round(len / 1024)}KB`);
+  } catch (e) {
+    problems.push(`  · /og.png 请求失败：${e.message.split('\n')[0]}`);
+  }
+
+  // 文章页 canonical 与 og:title，抓一篇实例看
+  if (firstArticle) {
+    try {
+      // 只取路径部分，分享码交给 urlWithShare 统一拼，避免 sharecode 重复
+      const { res, body } = await get(new URL(firstArticle).pathname);
+      if (res.status !== 200) problems.push(`  · sitemap 里的文章 ${firstArticle} 返回 ${res.status}（索引会抓到死链）`);
+      else {
+        if (!/<link rel="canonical" href="https:\/\/[^"]+\/article\//.test(body)) problems.push('  · 文章页缺 canonical，容易被判重复内容');
+        if (!/<meta property="og:title"/.test(body)) problems.push('  · 文章页缺 og:title，分享出去没有标题');
+      }
+    } catch (e) {
+      problems.push(`  · 文章页抽查失败：${e.message.split('\n')[0]}`);
+    }
+  }
+
+  if (problems.length) {
+    add('P0', 'SEO', `${problems.length} 项收录入口有问题`, problems.join('\n'));
+  } else {
+    add('info', 'SEO', `robots / sitemap / 分享卡 / canonical 均正常（${notes.join('、')}）`, '');
+  }
+}
+
+/**
+ * 云端网关会不会把 404 吞成 200（软 404）。
+ * 这一项长期无法在代码里修，所以单独列出来：每次都是 P2 提示，不参与退出码，
+ * 但一旦哪天托管层修好了，报告里会变回「软 404 正常」。
+ */
+async function checkSoft404() {
+  checkCount++;
+  const probe = `${SITE_URL}/article/00000000-0000-4000-8000-000000000000${SHARE ? `?sharecode=${SHARE}` : ''}`;
+  try {
+    const res = await fetch(probe, { redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    const body = await res.text();
+    if (res.status === 404) {
+      add('info', '线上', '不存在的文章正确返回 404', '');
+    } else if (res.status === 200 && /页面不存在|This page could not be found/.test(body)) {
+      add('P2', '线上', '软 404 仍在（托管层把 404 改写成 200）',
+        '  · 请求不存在的文章 id：响应体是 404 页，状态码却是 200。\n' +
+        '  · 本地同一构建返回 404，属于云托管层行为，代码侧已尽力（在 generateMetadata 里就抛 notFound）。\n' +
+        '  · 影响：搜索引擎可能把死链当有效页收录。有 sitemap 兜底，实际危害有限。');
+    } else {
+      add('P1', '线上', `不存在的文章返回 ${res.status}，既不是 404 也不是已知的软 404`, `  · ${probe}`);
+    }
+  } catch (e) {
+    add('P2', '线上', '软 404 探测失败', `  · ${e.message.split('\n')[0]}`);
+  }
+}
+
 /** 后台接口无票必须 401/403。返回 500 说明炸了，返回 200 说明门没锁。 */
 async function checkAdminGuard() {
   checkCount++;
@@ -481,6 +582,8 @@ const CHECKS = [
   ['源码反模式', checkCodePatterns],
   ['Git 同步状态', checkGitState],
   ['线上页面', checkSitePages],
+  ['收录入口', checkSeoSurface],
+  ['软 404', checkSoft404],
   ['后台鉴权', checkAdminGuard],
   ['对外契约', checkPublicContract],
 ];

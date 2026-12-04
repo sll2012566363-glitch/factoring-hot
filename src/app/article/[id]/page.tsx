@@ -12,6 +12,8 @@ import ViewTracker from '@/components/article/ViewTracker';
 import ArticleActions from '@/components/article/ArticleActions';
 import { TIER_LABELS, tierName, toTierScore } from '@/lib/score-tier';
 import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
+import { fetchRelatedArticles } from '@/lib/related-articles';
+import { DEFAULT_ORIGIN } from '@/lib/agent-config';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -71,13 +73,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!article) notFound();
   const description = cleanExcerpt(article.excerpt || article.content || '').substring(0, 120);
   const cover = (article as any).cover_image || undefined;
+  // 标题只给正文标题，站点名由 layout 的 template 拼接——自己再拼一遍会重复。
   return {
-    title: `${article.title} · 保理热榜`,
+    title: article.title,
     description,
+    alternates: { canonical: `/article/${id}` },
     openGraph: {
       title: article.title,
       description,
       type: 'article',
+      url: `/article/${id}`,
+      publishedTime: (article as any).pub_date || undefined,
       ...(cover ? { images: [{ url: cover }] } : {}),
     },
   };
@@ -135,6 +141,20 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
   // 北京时间展示（固定 Asia/Shanghai，避免 Vercel UTC 服务器导致慢 8 小时）
   const formatDate = (d: Date) => formatDateSafe(d);
+
+  // 相关阅读：正文已就绪后再取，取不到就不显示这一栏，不影响正文
+  const related = await fetchRelatedArticles(supabase, {
+    id: article.id,
+    event_id: (article as any).event_id,
+    category: article.category,
+  });
+
+  // 「本文有误」把文章标题与地址带给站内反馈表单，用户不必再手抄一遍
+  const correctionHref = `/feedback?${new URLSearchParams({
+    reason: '站内正文不完整、标题与正文不符或正文混入导航广告',
+    title: cleanDisplayTitle(article.title),
+    url: `${DEFAULT_ORIGIN}/article/${article.id}`,
+  }).toString()}`;
 
   return (
     <AppShell wide>
@@ -210,17 +230,48 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           </div>
         )}
 
+        {/* 相关阅读：同一事件的其他报道优先，不足退化为同栏目 */}
+        {related.length > 0 && (
+          <section className="related">
+            <div className="rpt-h">
+              <span className="rpt-h-bar" />
+              <div>
+                <p className="rpt-h-eyebrow">RELATED READING</p>
+                <h2 className="section-title mt-1">相关阅读</h2>
+              </div>
+            </div>
+            <ul className="related-list">
+              {related.map((item) => (
+                <li key={item.id}>
+                  <Link href={`/article/${item.id}`} className="related-item">
+                    <span className="related-tag">{SECTION_NAMES[item.category] || '监管新闻'}</span>
+                    <span className="related-title">{cleanDisplayTitle(item.title)}</span>
+                    <span className="related-meta">
+                      {item.source_name} · {formatDate(new Date(item.pub_date))}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Actions */}
         <div className="mt-8 border-t border-[var(--line)] pt-6">
           <div className="flex items-center justify-between">
-            <div className="text-xs text-[var(--muted)]">来源：{article.source_name}</div>
+            <div className="text-xs text-[var(--muted)] article-foot-meta">
+              <div>来源：{article.source_name}</div>
+              {article.created_at && (
+                <div>入库：{formatDate(new Date(article.created_at))}</div>
+              )}
+            </div>
             <div className="flex items-center gap-3">
               <ArticleActions
                 articleId={article.id}
                 articleTitle={cleanDisplayTitle(article.title)}
               />
               <Link href="/" className="soft-button">返回精选</Link>
-              <a href={`https://github.com/sll2012566363-glitch/factoring-hot/issues/new?title=${encodeURIComponent(`正文质量反馈：${article.title}`)}`} target="_blank" rel="noopener noreferrer" className="soft-button">反馈正文问题</a>
+              <Link href={correctionHref} className="soft-button">本文有误</Link>
               <a href={article.link} target="_blank" rel="noopener noreferrer"
                 className="primary-button">
                 查看原文
