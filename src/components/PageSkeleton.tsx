@@ -62,3 +62,44 @@ export function ArticleSkeleton() {
     </div>
   );
 }
+
+/**
+ * 页面框架已经渲染出来、只有正文数据还没到时用这个。
+ * 这些板块是客户端取数（日报要按日期切换），所以不适合整页骨架——
+ * 换成正文区的占位块，避免只留一行「加载中...」在空白里发飘。
+ */
+export function InlineSkeleton({
+  blocks = 2,
+  rows = 3,
+  label = '正在载入内容…',
+}: {
+  blocks?: number;
+  rows?: number;
+  label?: string;
+}) {
+  return (
+    <div className="skel skel--inline" aria-busy="true" aria-live="polite">
+      <span className="skel-sr">{label}</span>
+      {Array.from({ length: blocks }).map((_, index) => (
+        <div className="skel-block" key={index}>
+          <span className="skel-line skel-h" style={{ width: `${62 - index * 8}%` }} />
+          <span className="skel-line skel-p" />
+          <span className="skel-line skel-p is-short" />
+        </div>
+      ))}
+      {rows > 0 && (
+        <div className="skel-rows">
+          {Array.from({ length: rows }).map((_, index) => (
+            <div className="skel-row" key={index}>
+              <span className="skel-thumb" />
+              <div className="skel-row-main">
+                <span className="skel-line skel-p" style={{ width: `${80 - index * 7}%`, height: 15 }} />
+                <span className="skel-line skel-p is-short" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

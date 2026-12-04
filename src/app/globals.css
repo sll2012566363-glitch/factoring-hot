@@ -146,6 +146,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .skel-body{padding-top:6px}
 .skel-p.is-body{height:13px;margin-bottom:14px}
 
+/* 正文区骨架：页面框架已经在了，只补内容位置，不要再套一层缩进 */
+.skel--inline{padding:14px 0 8px}
+.skel-block{padding:14px 0 6px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.skel-block:first-child{padding-top:0}
+.skel-block .skel-h{height:20px;margin-bottom:12px}
+.skel-block .skel-p{margin-bottom:9px}
+.skel--inline .skel-row:last-child{border-bottom:0}
+
 @media (max-width:640px){
   .skel-row{grid-template-columns:1fr;gap:10px}
   .skel-thumb{display:none}

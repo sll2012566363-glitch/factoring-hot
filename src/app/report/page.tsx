@@ -1,6 +1,7 @@
 'use client';
 
 import AppShell from '@/components/AppShell';
+import { InlineSkeleton } from '@/components/PageSkeleton';
 import { DailyReportView } from '@/components/DailyReportView';
 import { useState, useEffect, useCallback } from 'react';
 import { Clock } from 'lucide-react';
@@ -112,7 +113,7 @@ export default function DailyReportPage() {
       </header>
 
       {loading ? (
-        <div className="text-center py-12 text-gray-500">加载中...</div>
+        <InlineSkeleton blocks={2} rows={2} label="正在载入日报…" />
       ) : error ? (
         <div className="text-center py-12 text-red-500">{error}</div>
       ) : (

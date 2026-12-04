@@ -1,6 +1,7 @@
 'use client';
 
 import AppShell from '@/components/AppShell';
+import { InlineSkeleton } from '@/components/PageSkeleton';
 import { PeriodReportView } from '@/components/PeriodReportView';
 import { useState, useEffect } from 'react';
 import { Clock } from 'lucide-react';
@@ -105,7 +106,7 @@ export default function MonthlyReportPage() {
               {[2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y} 年</option>)}
             </select>
           </div>
-          {loading ? <p className="py-5 text-center text-xs text-[var(--muted)]">加载中...</p> : reports.length === 0 ? <p className="py-5 text-center text-xs text-[var(--muted)]">该年度暂无月报</p> : (
+          {loading ? <InlineSkeleton blocks={1} rows={2} label="正在载入往期…" /> : reports.length === 0 ? <p className="py-5 text-center text-xs text-[var(--muted)]">该年度暂无月报</p> : (
             <ul className="mt-4 max-h-72 divide-y divide-[var(--line)] overflow-y-auto">
               {reports.map((r) => {
                 const isActive = selected?.id === r.id;
@@ -129,7 +130,7 @@ export default function MonthlyReportPage() {
         <div className="min-w-0">
             {notice ? <p className="mb-4 border border-[var(--line)] bg-[var(--bg-2)] px-4 py-3 text-sm text-[var(--ink-2)]">{notice}</p> : null}
             {detailLoading ? (
-              <div className="text-center py-12 text-[var(--muted)]">加载中...</div>
+              <InlineSkeleton blocks={2} rows={2} label="正在载入月报…" />
             ) : (
               <PeriodReportView type="monthly" report={selected} />
             )}

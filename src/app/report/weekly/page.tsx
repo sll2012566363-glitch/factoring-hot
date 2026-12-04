@@ -1,6 +1,7 @@
 'use client';
 
 import AppShell from '@/components/AppShell';
+import { InlineSkeleton } from '@/components/PageSkeleton';
 import { PeriodReportView } from '@/components/PeriodReportView';
 import { useState, useEffect } from 'react';
 import { Clock } from 'lucide-react';
@@ -104,7 +105,7 @@ export default function WeeklyReportPage() {
           </div>
 
           {loading ? (
-            <p className="py-5 text-center text-xs text-[var(--muted)]">加载中...</p>
+            <InlineSkeleton blocks={1} rows={2} label="正在载入往期…" />
           ) : reports.length === 0 ? (
             <p className="py-5 text-center text-xs text-[var(--muted)]">该年度暂无周报</p>
           ) : (
@@ -139,7 +140,7 @@ export default function WeeklyReportPage() {
         <div className="min-w-0">
           {notice ? <p className="mb-4 border border-[var(--line)] bg-[var(--bg-2)] px-4 py-3 text-sm text-[var(--ink-2)]">{notice}</p> : null}
           {detailLoading ? (
-            <div className="text-center py-12 text-[var(--muted)]">加载中...</div>
+            <InlineSkeleton blocks={2} rows={2} label="正在载入周报…" />
           ) : (
             <PeriodReportView type="weekly" report={selected} />
           )}

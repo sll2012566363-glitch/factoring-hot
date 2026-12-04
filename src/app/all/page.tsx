@@ -3,6 +3,7 @@
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import { InlineSkeleton } from '@/components/PageSkeleton';
 import ArticleCard from '@/components/ArticleCard';
 import Pagination from '@/components/Pagination';
 import type { Article, Category } from '@/types';
@@ -116,7 +117,7 @@ export default function AllArticles() {
       <div className="mt-1">
         {articles.map(article => <ArticleCard key={article.id} article={article} categoryName={sections.find(section => section.id === article.category)?.name} />)}
       </div>
-      {loading && <div className="text-center py-10 text-sm text-[var(--muted)]">正在加载资料…</div>}
+      {loading && <InlineSkeleton blocks={0} rows={6} label="正在载入资料…" />}
       <Pagination page={page} totalPages={totalPages} onChange={changePage} />
       {!loading && !articles.length && <div className="library-empty"><strong>暂无匹配资料</strong><span>可以换一个关键词，或清除分类筛选。</span></div>}
     </AppShell>
