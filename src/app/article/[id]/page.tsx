@@ -258,14 +258,14 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 
         {/* Actions */}
         <div className="mt-8 border-t border-[var(--line)] pt-6">
-          <div className="flex items-center justify-between">
+          <div className="article-foot-bar">
             <div className="text-xs text-[var(--muted)] article-foot-meta">
               <div>来源：{article.source_name}</div>
               {article.created_at && (
                 <div>入库：{formatDate(new Date(article.created_at))}</div>
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="article-foot-actions">
               <ArticleActions
                 articleId={article.id}
                 articleTitle={cleanDisplayTitle(article.title)}

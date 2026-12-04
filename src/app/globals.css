@@ -234,6 +234,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   min-height:38px;padding:0 16px;
   border:1px solid var(--navy);background:#fff;color:var(--navy);
   font-size:14px;cursor:pointer;transition:.15s;
+  /* flex 容器里空间不够时，按钮被压窄 → 中文逐字换行 → 竖排。
+     按钮的宽度就该由文字决定，挤不下就让整行换行，不许压它。 */
+  white-space:nowrap;flex:0 0 auto;
 }
 .soft-button:hover{background:var(--navy-soft)}
 .primary-button{
@@ -242,6 +245,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   border:0;border-bottom:2px solid var(--red);
   background:var(--navy);color:#fff;
   font-size:15px;cursor:pointer;transition:.15s;
+  white-space:nowrap;flex:0 0 auto;
 }
 .primary-button:hover{background:var(--navy-2)}
 .content-proof{
@@ -525,8 +529,26 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .article-body code{background:var(--bg-2)}
 .article-body a{color:var(--navy);text-decoration:underline;text-underline-offset:3px}
 
-/* ── 文章页脚与相关阅读 ───────────────────────────────── */
-.article-foot-meta{display:flex;flex-direction:column;gap:2px;line-height:1.6}
+/* ── 文章页脚与相关阅读 ─────────────────────────────────
+   这一行有来源/入库两行文字 + 五个按钮 + 一句操作提示。
+   原先用 justify-between 且不允许换行，宽度一不够就把按钮压成竖排
+   （「已点/赞」「返回精/选」），所以这里改成可换行、按钮不收缩。 */
+.article-foot-bar{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:14px 20px;
+}
+.article-foot-meta{display:flex;flex-direction:column;gap:2px;line-height:1.6;flex:0 1 auto;min-width:0}
+.article-foot-actions{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;
+  gap:10px 10px;
+  /* 不给它 min-width:0 + flex-shrink，浏览器会把这一组压窄，
+     于是里面的按钮提前换行——1024 明明放得下一行。 */
+  flex:1 1 auto;min-width:0;
+}
+@media (max-width:720px){
+  .article-foot-bar{flex-direction:column;align-items:flex-start;gap:14px}
+  .article-foot-actions{justify-content:flex-start;margin-left:0;width:100%}
+}
 .related{margin:38px 0 0;padding:22px 0 0;border-top:2px solid var(--navy)}
 .related-list{list-style:none;margin:16px 0 0;padding:0;border-top:1px solid var(--line)}
 .related-item{
@@ -1149,14 +1171,18 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   .article-like-wrap{flex-wrap:wrap}
 }
 
-.article-like-wrap{display:flex;align-items:center;gap:8px}
-.article-like{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12.5px;cursor:pointer}
+.article-like-wrap{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.article-like{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 11px;
+  border:1px solid var(--line);background:#fff;color:var(--ink-2);
+  font-size:12.5px;cursor:pointer;white-space:nowrap;flex:0 0 auto;
+}
 .article-like:hover{border-color:var(--red);color:var(--red)}
 .article-like.is-liked{border-color:var(--red);color:var(--red);background:var(--red-soft)}
 .article-like:disabled{opacity:.6;cursor:wait}
 /* 收藏用藏青，与点赞的中国红区分开：两个动作不是同一件事 */
 .article-like.is-favorited{border-color:var(--navy);color:var(--navy);background:var(--navy-soft)}
-.article-like-hint{font-size:11px;color:var(--muted)}
+.article-like-hint{font-size:11px;color:var(--muted);flex:0 0 auto}
 
 /* ── 编辑精选 · 头版版面 ──────────────────────────────────
    报纸头版的行文规则：顶部一道报头线交代"本期是什么"，

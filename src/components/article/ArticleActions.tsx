@@ -82,7 +82,8 @@ export default function ArticleActions({
       : await removeFavorite(articleId, session.user.id);
     if (ok) {
       setFavorited(next);
-      setHint(next ? '已收藏，可在「我的主页」查看' : '已取消收藏');
+      // 提示只报状态，不写路径：这句话太长，会把整行按钮挤成竖排
+      setHint(next ? '已收藏' : '已取消收藏');
     } else {
       setHint('操作失败，请稍后再试');
     }
