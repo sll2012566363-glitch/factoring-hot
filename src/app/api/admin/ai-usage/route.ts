@@ -14,6 +14,7 @@ import {
   summarizeCalls,
   summarizeFunnel,
   summarizeScoring,
+  usageFromRuns,
   DAILY_TOKEN_LIMIT_ENV,
   type AiCallRow,
   type AiUsagePayload,
@@ -136,14 +137,24 @@ export async function GET(request: NextRequest) {
       .range(from, to)
   );
 
+  // 记账表没建不等于「没数据」：管线本身每轮都会把用量汇总写进
+  // pipeline_runs.metrics.ai。拿它还原一份同形的用量视图，后台就不会整页空白。
+  const runAiRows = runs.rows.filter((row) => {
+    const ai = row.metrics?.ai;
+    return !!ai && ((ai.calls ?? 0) > 0 || ai.budget_exceeded === true);
+  });
+  const canFallback = runAiRows.length > 0;
+  const ready = callsReady || canFallback;
+
   const payload: AiUsagePayload = {
     schemaVersion: '1',
     generatedAt: new Date(now).toISOString(),
     days,
-    ready: callsReady,
-    hint: callsReady
+    ready,
+    source: callsReady ? 'calls' : 'runs',
+    hint: ready
       ? undefined
-      : 'ai_calls 表尚未创建。请在 Supabase SQL Editor 执行 supabase/migrations/20261203_ai_calls.sql 后刷新。',
+      : '还没有任何一轮管线记录过模型用量。管线每 10 分钟跑一轮，下一轮结束后这里就会有数据；如果明天仍然为空，先看「管线」那一栏是不是停摆了。',
     usage: callsReady
       ? {
           current,
@@ -158,7 +169,9 @@ export async function GET(request: NextRequest) {
           daily: dailySeries(calls.rows, days * 2, now).slice(-Math.max(days, 14)),
           recentFailures: recentFailures(currentRows.concat(previousRows), 8),
         }
-      : null,
+      : canFallback
+        ? usageFromRuns(runAiRows, days, now)
+        : null,
     pipeline: { runs: recentRuns(runs.rows, 12) },
     content: {
       funnel: summarizeFunnel(funnelRows.rows),

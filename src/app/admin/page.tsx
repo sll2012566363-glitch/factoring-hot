@@ -1090,8 +1090,7 @@ export default function AdminPage() {
 
               {!aiError && aiUsage && !aiUsage.ready && (
                 <div className="ai-note">
-                  <strong>记账表还没建。</strong>{aiUsage.hint}
-                  在此之前，下面的调用量、token 与失败明细都是空的。
+                  <strong>还没有用量数据。</strong>{aiUsage.hint}
                 </div>
               )}
 
@@ -1152,9 +1151,21 @@ export default function AdminPage() {
                     <article>
                       <span><Timer size={14} /> 平均延迟</span>
                       <strong>{aiUsage.usage ? `${formatNumber(aiUsage.usage.current.avgLatencyMs)} ms` : '—'}</strong>
-                      <small>{aiUsage.usage ? `P95 ${formatNumber(aiUsage.usage.current.p95LatencyMs)} ms` : '无数据'}</small>
+                      <small>
+                        {aiUsage.usage
+                          ? `${aiUsage.source === 'runs' ? '峰值' : 'P95'} ${formatNumber(aiUsage.usage.current.p95LatencyMs)} ms`
+                          : '无数据'}
+                      </small>
                     </article>
                   </section>
+
+                  {aiUsage.source === 'runs' && (
+                    <p className="ai-budget-note">
+                      用量来自每轮管线的汇总（<code>pipeline_runs.metrics.ai</code>）：调用量、token、失败率与延迟都准，
+                      精度到「轮」；逐次调用的时间戳要等内容库建好 <code>ai_calls</code> 表之后才有。延迟那栏给的是各轮峰值，
+                      不是严格分位数。
+                    </p>
+                  )}
 
                   <div className="ai-diag">
                     <section className="admin-block">

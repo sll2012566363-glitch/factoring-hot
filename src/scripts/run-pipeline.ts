@@ -71,6 +71,32 @@ async function recordRun(
           total_tokens: ai.totalTokens,
           model: ai.model,
           budget_exceeded: ai.budgetExceeded,
+          // 下面几项是「ai_calls 表建不起来时的替代数据源」：后台 AI 运营页
+          // 没有逐次调用明细，就靠这些按用途/按模型的汇总还原调用量、失败率
+          // 与延迟。字段名保持下划线，跟 metrics 里其它字段一致。
+          by_purpose: ai.byPurpose.map(p => ({
+            purpose: p.purpose,
+            calls: p.calls,
+            failures: p.failures,
+            tokens_in: p.tokensIn,
+            tokens_out: p.tokensOut,
+            latency_ms_total: Math.round(p.latencyMsTotal),
+            latency_ms_max: Math.round(p.latencyMsMax),
+            samples: p.samples,
+          })),
+          by_model: ai.byModel.map(m => ({
+            model: m.model,
+            calls: m.calls,
+            failures: m.failures,
+            tokens_in: m.tokensIn,
+            tokens_out: m.tokensOut,
+            latency_ms_total: Math.round(m.latencyMsTotal),
+            samples: m.samples,
+          })),
+          latency_ms_total: Math.round(ai.latencyMsTotal),
+          latency_ms_max: Math.round(ai.latencyMsMax),
+          latency_samples: ai.latencySamples,
+          failures_detail: ai.failuresDetail,
         }
       : null;
     const { error } = await supabase.from('pipeline_runs').insert({

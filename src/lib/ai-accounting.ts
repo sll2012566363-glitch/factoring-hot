@@ -63,6 +63,10 @@ export async function recordAiCall(
 ): Promise<void> {
   // 先把用量交给本轮的中转文件。放在写库之前：ai_calls 表可能还没迁移，
   // 但预算闸照样要能工作——它读的是本轮中转 + pipeline_runs.metrics.ai。
+  //
+  // 这里是**唯一一条一定能落地的记账路径**：ai_calls 要不要建表不由我们决定，
+  // 而 pipeline_runs 是每条管线本来就写的。所以延迟、状态码、失败原因都先塞进
+  // 这一行，父进程汇总成 metrics.ai；后台缺表时就从那里还原全部指标。
   await appendAiUsage({
     kind: 'call',
     purpose: entry.purpose,
@@ -70,6 +74,9 @@ export async function recordAiCall(
     ok: entry.ok,
     tokensIn: entry.promptTokens ?? 0,
     tokensOut: entry.completionTokens ?? 0,
+    latencyMs: Math.max(0, Math.round(entry.latencyMs)),
+    status: entry.statusCode ?? null,
+    error: entry.ok ? undefined : (entry.error || '').replace(/\s+/g, ' ').slice(0, 200) || undefined,
   });
 
   try {

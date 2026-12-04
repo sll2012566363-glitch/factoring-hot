@@ -319,6 +319,34 @@ export type RunAiMetrics = {
   total_tokens?: number;
   model?: string | null;
   budget_exceeded?: boolean;
+  /** 以下为「无 ai_calls 表时的替代数据源」，由子进程中转文件汇总而来 */
+  by_purpose?: RunAiPurposeTotal[];
+  by_model?: RunAiModelTotal[];
+  latency_ms_total?: number;
+  latency_ms_max?: number;
+  latency_samples?: number;
+  failures_detail?: Array<{ purpose: string; model: string; status: number | null; error: string }>;
+};
+
+export type RunAiPurposeTotal = {
+  purpose: string;
+  calls: number;
+  failures: number;
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms_total?: number;
+  latency_ms_max?: number;
+  samples?: number;
+};
+
+export type RunAiModelTotal = {
+  model: string;
+  calls: number;
+  failures: number;
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms_total?: number;
+  samples?: number;
 };
 
 export type RunRow = {
@@ -468,16 +496,206 @@ export function summarizeBudget(
   };
 }
 
+// ── 无明细表时的用量还原 ───────────────────────────────────────────────────
+
+const DAY_MS = 86400000;
+
+/** usageFromRuns 只关心这两列，收窄参数让 RunRow[] 能直接传进来。 */
+export type RunAiSourceRow = {
+  started_at: string;
+  metrics: { ai?: RunAiMetrics | null } | null;
+};
+
+type Accum = {
+  calls: number;
+  failures: number;
+  promptTokens: number;
+  completionTokens: number;
+  latencyTotal: number;
+  latencyMax: number;
+  samples: number;
+};
+
+const emptyAccum = (): Accum => ({
+  calls: 0,
+  failures: 0,
+  promptTokens: 0,
+  completionTokens: 0,
+  latencyTotal: 0,
+  latencyMax: 0,
+  samples: 0,
+});
+
+function toTotals(a: Accum): UsageTotals {
+  return {
+    calls: a.calls,
+    failures: a.failures,
+    failureRate: a.calls > 0 ? round((a.failures / a.calls) * 100, 1) : 0,
+    promptTokens: a.promptTokens,
+    completionTokens: a.completionTokens,
+    totalTokens: a.promptTokens + a.completionTokens,
+    avgLatencyMs: a.samples > 0 ? round(a.latencyTotal / a.samples) : 0,
+    // 逐次调用的分位数无法跨轮次还原，这里给的是「各轮最大值的上界」。
+    // 后台据此标注为「上界」，不冒充真实 p95。
+    p95LatencyMs: round(a.latencyMax),
+  };
+}
+
+/**
+ * 用 `pipeline_runs.metrics.ai` 还原出与 ai_calls 版同形的用量视图。
+ *
+ * 为什么要有：ai_calls 是内容库（Supabase）里的表，而内容库没有对外开放
+ * DDL 通道——加一张表要人工进控制台跑 SQL，这个卡点让 AI 运营页长期空着。
+ * 但管线本来每轮都会写一行 pipeline_runs，把这轮的用量、按用途拆分、失败
+ * 明细一起记进 metrics.ai，就足以还原调用量、token、失败率与延迟。
+ *
+ * 代价是粒度：ai_calls 是「每次调用一行」，这里是「每轮一条汇总」。
+ * 所以失败明细只到「哪一轮、哪个用途、什么错」，没有单次时间戳——
+ * 对排查够用，对逐次追踪不够。表建好后会自动切回明细口径。
+ */
+export function usageFromRuns(
+  rows: RunAiSourceRow[],
+  days: number,
+  now: number = Date.now(),
+): NonNullable<AiUsagePayload['usage']> {
+  const windowStart = new Date(now - days * DAY_MS).toISOString();
+  const previousStart = new Date(now - 2 * days * DAY_MS).toISOString();
+
+  const current = emptyAccum();
+  const previous = emptyAccum();
+  const purposeAcc = new Map<string, Accum & { purpose: string }>();
+  const modelAcc = new Map<string, Accum & { model: string }>();
+  const daily = new Map<string, DailyPoint>();
+  const failures: Array<FailurePoint & { at: number }> = [];
+
+  for (const row of rows) {
+    const ai = row.metrics?.ai;
+    if (!ai || !row.started_at) continue;
+    if (row.started_at < previousStart) continue;
+
+    const isCurrent = row.started_at >= windowStart;
+    const bucket = isCurrent ? current : previous;
+
+    const calls = num(ai.calls);
+    const failed = num(ai.failures);
+    const tokensIn = num(ai.tokens_in);
+    const tokensOut = num(ai.tokens_out);
+    const latencyTotal = num(ai.latency_ms_total);
+    const samples = num(ai.latency_samples);
+
+    bucket.calls += calls;
+    bucket.failures += failed;
+    bucket.promptTokens += tokensIn;
+    bucket.completionTokens += tokensOut;
+    bucket.latencyTotal += latencyTotal;
+    bucket.latencyMax = Math.max(bucket.latencyMax, num(ai.latency_ms_max));
+    bucket.samples += samples;
+
+    if (isCurrent) {
+      const day = shanghaiDay(row.started_at);
+      if (day) {
+        const point = daily.get(day) ?? { day, calls: 0, failures: 0, totalTokens: 0 };
+        point.calls += calls;
+        point.failures += failed;
+        point.totalTokens += tokensIn + tokensOut;
+        daily.set(day, point);
+      }
+
+      for (const p of ai.by_purpose ?? []) {
+        const key = p.purpose || 'unknown';
+        const acc = purposeAcc.get(key) ?? { purpose: key, ...emptyAccum() };
+        acc.calls += num(p.calls);
+        acc.failures += num(p.failures);
+        acc.promptTokens += num(p.tokens_in);
+        acc.completionTokens += num(p.tokens_out);
+        acc.latencyTotal += num(p.latency_ms_total);
+        acc.latencyMax = Math.max(acc.latencyMax, num(p.latency_ms_max));
+        acc.samples += num(p.samples);
+        purposeAcc.set(key, acc);
+      }
+
+      for (const m of ai.by_model ?? []) {
+        const key = m.model || 'unknown';
+        const acc = modelAcc.get(key) ?? { model: key, ...emptyAccum() };
+        acc.calls += num(m.calls);
+        acc.failures += num(m.failures);
+        acc.promptTokens += num(m.tokens_in);
+        acc.completionTokens += num(m.tokens_out);
+        acc.latencyTotal += num(m.latency_ms_total);
+        acc.samples += num(m.samples);
+        modelAcc.set(key, acc);
+      }
+
+      for (const detail of ai.failures_detail ?? []) {
+        failures.push({
+          createdAt: row.started_at,
+          purpose: detail.purpose || 'unknown',
+          model: detail.model || '',
+          statusCode: detail.status ?? null,
+          error: (detail.error || '').slice(0, 200) || '（上游未返回错误详情）',
+          at: Date.parse(row.started_at),
+        });
+      }
+    }
+  }
+
+  // 空白日补 0，理由同 dailySeries：缺日会把「停摆三天」画成一条斜线。
+  const series: DailyPoint[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const day = shanghaiDay(new Date(now - offset * DAY_MS).toISOString());
+    series.push(daily.get(day) ?? { day, calls: 0, failures: 0, totalTokens: 0 });
+  }
+
+  const cur = toTotals(current);
+  const prev = toTotals(previous);
+
+  return {
+    current: cur,
+    previous: prev,
+    growth: {
+      calls: growth(cur.calls, prev.calls),
+      totalTokens: growth(cur.totalTokens, prev.totalTokens),
+      failureRate: prev.calls > 0 ? Math.round((cur.failureRate - prev.failureRate) * 10) / 10 : null,
+    },
+    byPurpose: [...purposeAcc.values()]
+      .sort((a, b) => b.calls - a.calls)
+      .map(a => ({ purpose: a.purpose, ...toTotals(a) })),
+    byModel: [...modelAcc.values()]
+      .sort((a, b) => b.calls - a.calls)
+      .map(a => ({
+        model: a.model,
+        calls: a.calls,
+        failures: a.failures,
+        totalTokens: a.promptTokens + a.completionTokens,
+        avgLatencyMs: a.samples > 0 ? round(a.latencyTotal / a.samples) : 0,
+      })),
+    daily: series,
+    recentFailures: failures
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 8)
+      .map(({ at: _at, ...rest }) => rest),
+  };
+}
+
 // ── 接口响应 ───────────────────────────────────────────────────────────────
+
+export type AiUsageSource = 'calls' | 'runs';
 
 /** GET /api/admin/ai-usage 的返回体。前端按这个结构渲染，后端按它填充。 */
 export type AiUsagePayload = {
   schemaVersion: '1';
   generatedAt: string;
   days: number;
-  /** 记账表是否已建立。false 时 usage 为 null，前端显示初始化提示。 */
+  /** 有没有可用的用量数据。false 时 usage 为 null，前端显示初始化提示。 */
   ready: boolean;
   hint?: string;
+  /**
+   * 用量数据从哪来：
+   *   calls = ai_calls 逐次记账表（精确到每次调用的延迟与状态码）
+   *   runs  = pipeline_runs.metrics.ai 每轮汇总（表未建时的替代口径）
+   * 前端据此决定要不要标注「明细粒度」。
+   */
+  source?: AiUsageSource;
   usage: {
     current: UsageTotals;
     previous: UsageTotals;

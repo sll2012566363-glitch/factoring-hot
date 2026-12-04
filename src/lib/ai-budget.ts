@@ -29,7 +29,19 @@ import {
 export const AI_USAGE_FILE_ENV = 'AI_USAGE_FILE';
 
 export type AiUsageLine =
-  | { kind: 'call'; purpose: string; model: string; ok: boolean; tokensIn: number; tokensOut: number }
+  | {
+      kind: 'call';
+      purpose: string;
+      model: string;
+      ok: boolean;
+      tokensIn: number;
+      tokensOut: number;
+      /** 单次调用耗时。老版本的中转文件没有这个字段，缺了就不计入均值。 */
+      latencyMs?: number;
+      status?: number | null;
+      /** 只对失败调用记错误文本，成功的调用没有可记的东西。 */
+      error?: string;
+    }
   | { kind: 'budget'; purpose: string; used: number; limit: number };
 
 export type AiUsageTotals = {
@@ -41,7 +53,46 @@ export type AiUsageTotals = {
   /** 本轮用到的模型，多个用「、」连接；一次都没调成时为 null */
   model: string | null;
   budgetExceeded: boolean;
+  /** 按用途拆开：预筛和打分是两个完全不同的成本中心 */
+  byPurpose: AiPurposeTotal[];
+  byModel: AiModelTotal[];
+  /** 延迟只留总和与最大值：逐次明细进不了 pipeline_runs 的一行里 */
+  latencyMsTotal: number;
+  latencyMsMax: number;
+  latencySamples: number;
+  /** 失败明细，最多留 20 条——超出部分对排查没有额外价值 */
+  failuresDetail: AiFailureDetail[];
 };
+
+export type AiPurposeTotal = {
+  purpose: string;
+  calls: number;
+  failures: number;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMsTotal: number;
+  latencyMsMax: number;
+  samples: number;
+};
+
+export type AiModelTotal = {
+  model: string;
+  calls: number;
+  failures: number;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMsTotal: number;
+  samples: number;
+};
+
+export type AiFailureDetail = {
+  purpose: string;
+  model: string;
+  status: number | null;
+  error: string;
+};
+
+const MAX_FAILURE_DETAILS = 20;
 
 export type AiBudget = {
   used: number;
@@ -81,6 +132,11 @@ export function parseUsageLines(text: string): AiUsageLine[] {
           ok: call.ok !== false,
           tokensIn: safe(call.tokensIn),
           tokensOut: safe(call.tokensOut),
+          latencyMs: typeof call.latencyMs === 'number' && Number.isFinite(call.latencyMs) && call.latencyMs >= 0
+            ? call.latencyMs
+            : undefined,
+          status: typeof call.status === 'number' ? call.status : null,
+          error: call.ok === false && call.error ? String(call.error).replace(/\s+/g, ' ').slice(0, 200) : undefined,
         });
       }
     } catch {
@@ -99,8 +155,30 @@ export function aggregateUsageLines(lines: AiUsageLine[]): AiUsageTotals {
     totalTokens: 0,
     model: null,
     budgetExceeded: false,
+    byPurpose: [],
+    byModel: [],
+    latencyMsTotal: 0,
+    latencyMsMax: 0,
+    latencySamples: 0,
+    failuresDetail: [],
   };
   const models = new Set<string>();
+  const purposes = new Map<string, AiPurposeTotal>();
+  const modelTotals = new Map<string, AiModelTotal>();
+
+  const bump = <T extends { calls: number; failures: number; tokensIn: number; tokensOut: number; latencyMsTotal: number; samples: number }>(
+    bucket: T,
+    line: Extract<AiUsageLine, { kind: 'call' }>,
+  ) => {
+    bucket.calls += 1;
+    if (!line.ok) bucket.failures += 1;
+    bucket.tokensIn += line.tokensIn;
+    bucket.tokensOut += line.tokensOut;
+    if (typeof line.latencyMs === 'number') {
+      bucket.latencyMsTotal += line.latencyMs;
+      bucket.samples += 1;
+    }
+  };
 
   for (const line of lines) {
     if (line.kind === 'budget') {
@@ -112,10 +190,60 @@ export function aggregateUsageLines(lines: AiUsageLine[]): AiUsageTotals {
     totals.tokensIn += line.tokensIn;
     totals.tokensOut += line.tokensOut;
     if (line.model) models.add(line.model);
+
+    if (typeof line.latencyMs === 'number') {
+      totals.latencyMsTotal += line.latencyMs;
+      totals.latencyMsMax = Math.max(totals.latencyMsMax, line.latencyMs);
+      totals.latencySamples += 1;
+    }
+
+    // ── 按用途 ──
+    const purposeKey = line.purpose || 'unknown';
+    const purpose = purposes.get(purposeKey) ?? {
+      purpose: purposeKey,
+      calls: 0,
+      failures: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      latencyMsTotal: 0,
+      latencyMsMax: 0,
+      samples: 0,
+    };
+    bump(purpose, line);
+    if (typeof line.latencyMs === 'number') {
+      purpose.latencyMsMax = Math.max(purpose.latencyMsMax, line.latencyMs);
+    }
+    purposes.set(purposeKey, purpose);
+
+    // ── 按模型 ──
+    const modelKey = line.model || 'unknown';
+    const modelTotal = modelTotals.get(modelKey) ?? {
+      model: modelKey,
+      calls: 0,
+      failures: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      latencyMsTotal: 0,
+      samples: 0,
+    };
+    bump(modelTotal, line);
+    modelTotals.set(modelKey, modelTotal);
+
+    // ── 失败明细 ──
+    if (!line.ok && totals.failuresDetail.length < MAX_FAILURE_DETAILS) {
+      totals.failuresDetail.push({
+        purpose: purposeKey,
+        model: modelKey,
+        status: line.status ?? null,
+        error: line.error || '',
+      });
+    }
   }
 
   totals.totalTokens = totals.tokensIn + totals.tokensOut;
   totals.model = models.size > 0 ? [...models].join('、') : null;
+  totals.byPurpose = [...purposes.values()].sort((a, b) => b.calls - a.calls);
+  totals.byModel = [...modelTotals.values()].sort((a, b) => b.calls - a.calls);
   return totals;
 }
 
