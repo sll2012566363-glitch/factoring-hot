@@ -15,6 +15,7 @@ import {
 } from '@/lib/content-policy';
 import { isScriptInvoked } from '@/lib/script-entry';
 import { readUsage, recordAiCall } from '@/lib/ai-accounting';
+import { checkAiBudget } from '@/lib/ai-budget';
 import { isPurposeEnabled } from '@/lib/ai-controls';
 import { resolveAiControls } from '@/lib/ai-controls-env';
 
@@ -373,14 +374,24 @@ export async function runScore() {
   } else if (forceHeuristic) {
     console.log('⚙️  SCORE_MODE 指定规则评分：跳过 LLM，直接走 heuristic 通道\n');
   } else {
-    const probe = await probeLlm();
-    if (!probe.ok) {
+    // 预算闸要排在探活之前：探活本身就是一次真实的模型请求，也花钱。
+    const budget = await checkAiBudget(supabase, 'score');
+    if (budget.note) console.log(`⚠️  ${budget.note}`);
+    if (budget.exceeded) {
       heuristicMode = true;
-      degradeReason = probe.detail;
-      console.log(`⚠️  LLM 探活失败（${probe.detail}）`);
-      console.log('⚠️  本轮降级为规则评分：scoring_method=heuristic，分数待 LLM 恢复后重评\n');
+      degradeReason = `今日用量已达上限（${budget.limit.toLocaleString()} tokens）`;
+      console.log(`💰 今日模型用量已超预算（已用 ${budget.used.toLocaleString()} / 上限 ${budget.limit.toLocaleString()} tokens）`);
+      console.log('⚠️  本轮降级为规则评分：报告照常出刊，模型恢复或次日零点后自动重评\n');
     } else {
-      console.log('✅ LLM 探活通过\n');
+      const probe = await probeLlm();
+      if (!probe.ok) {
+        heuristicMode = true;
+        degradeReason = probe.detail;
+        console.log(`⚠️  LLM 探活失败（${probe.detail}）`);
+        console.log('⚠️  本轮降级为规则评分：scoring_method=heuristic，分数待 LLM 恢复后重评\n');
+      } else {
+        console.log('✅ LLM 探活通过\n');
+      }
     }
   }
 

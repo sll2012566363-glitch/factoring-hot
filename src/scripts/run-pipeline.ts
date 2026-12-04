@@ -3,12 +3,14 @@
  * 用于 cron 定时调用或手动一键运行
  */
 import { spawn } from 'child_process';
+import os from 'os';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { keepProcessAlive } from '../lib/keep-process-alive';
 import { disabledPurposes, fetchAiControls, PURPOSE_LABELS, type SwitchablePurpose } from '../lib/ai-controls';
 import { applyControlsToEnv } from '../lib/ai-controls-env';
 import { applyAiModelToEnv, fetchActiveAiModel } from '../lib/ai-models-config';
+import { AI_USAGE_FILE_ENV, readAiUsageFile, resetAiUsageFile, type AiUsageTotals } from '../lib/ai-budget';
 
 const SCRIPTS_DIR = path.dirname(new URL(import.meta.url).pathname);
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, '..', '..');
@@ -49,9 +51,28 @@ function argValue(flag: string): string | undefined {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Persist metrics; monitoring failures must not look like successful runs. */
-async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk: boolean) {
+async function recordRun(
+  phase: string,
+  mode: string,
+  steps: RunRecord[],
+  allOk: boolean,
+  ai?: AiUsageTotals | null,
+) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;
     const degradedSteps = steps.filter(s => s.exit === 'degraded').map(s => s.phase);
+    // 只在这一轮真的调过模型（或明确因超预算而拒调）时才写 ai 字段：
+    // 补一个全零的 ai 对象会让「今天用了多少」的均值被空轮次稀释。
+    const aiMetrics = ai && (ai.calls > 0 || ai.budgetExceeded)
+      ? {
+          calls: ai.calls,
+          failures: ai.failures,
+          tokens_in: ai.tokensIn,
+          tokens_out: ai.tokensOut,
+          total_tokens: ai.totalTokens,
+          model: ai.model,
+          budget_exceeded: ai.budgetExceeded,
+        }
+      : null;
     const { error } = await supabase.from('pipeline_runs').insert({
       status: allOk ? 'finished' : 'failed',
       trigger: mode,
@@ -64,6 +85,7 @@ async function recordRun(phase: string, mode: string, steps: RunRecord[], allOk:
         degraded: degradedSteps.length > 0,
         degraded_steps: degradedSteps,
         ai_disabled: aiDisabled,
+        ...(aiMetrics ? { ai: aiMetrics } : {}),
       },
       step_results: steps,
     });
@@ -158,17 +180,43 @@ async function runRealtimeRound(includeCluster: boolean): Promise<{ ok: boolean;
   const total = baseSteps.length;
   const records: RunRecord[] = [];
   let ok = true;
-  for (let index = 0; index < total; index++) {
-    const [label, script, blocking] = baseSteps[index];
-    const record = await runStep(`${index + 1}/${total} ${label}`, script);
-    records.push(record);
-    // degraded 不算失败：数据已经进来了，只是模型没参与评分。
-    if (record.exit === 'failed' || record.exit === 'timeout') {
-      ok = false;
-      if (blocking) break;
+
+  // 本轮模型用量的中转文件：子进程（预筛/评分）把每次调用的 token 追加进来，
+  // 这里读完汇总进 pipeline_runs.metrics.ai。父进程看不见子进程的用量，
+  // 文件是两者之间唯一的通道（详见 lib/ai-budget.ts 顶部说明）。
+  const usageFile = path.join(os.tmpdir(), `factoring-ai-${process.pid}-${Date.now()}.jsonl`);
+  let ai: AiUsageTotals | null = null;
+  await resetAiUsageFile(usageFile);
+  process.env[AI_USAGE_FILE_ENV] = usageFile;
+
+  try {
+    for (let index = 0; index < total; index++) {
+      const [label, script, blocking] = baseSteps[index];
+      const record = await runStep(`${index + 1}/${total} ${label}`, script);
+      records.push(record);
+      // degraded 不算失败：数据已经进来了，只是模型没参与评分。
+      if (record.exit === 'failed' || record.exit === 'timeout') {
+        ok = false;
+        if (blocking) break;
+      }
     }
+  } finally {
+    // 无论正常结束还是抛异常，都要把变量收回来：否则后续轮次的子进程会
+    // 继续往这个文件里写，把上一轮的用量算到下一轮头上。
+    delete process.env[AI_USAGE_FILE_ENV];
+    ai = await readAiUsageFile(usageFile);
   }
-  await recordRun('realtime', 'realtime', records, ok);
+
+  if (ai) {
+    const spent = ai.calls > 0
+      ? `  模型 ${ai.calls} 次调用、${ai.totalTokens.toLocaleString()} tokens${ai.failures > 0 ? `（失败 ${ai.failures} 次）` : ''}`
+      : '  本轮未调用模型';
+    console.log(`\n💰${
+      spent
+    }${ai.budgetExceeded ? '｜已触发预算闸，LLM 环节被跳过' : ''}`);
+  }
+
+  await recordRun('realtime', 'realtime', records, ok, ai);
   if (records.some(r => r.exit === 'degraded')) {
     console.warn('\n⚠️  本轮有步骤降级完成（模型未参与），已记入 pipeline_runs.metrics.degraded');
   }

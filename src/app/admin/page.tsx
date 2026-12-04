@@ -1092,6 +1092,40 @@ export default function AdminPage() {
 
               {!aiError && aiUsage && (
                 <>
+                  {/* 今日预算闸：只看 pipeline_runs.metrics.ai，与记账表是否建好无关 */}
+                  <section className={`ai-budget${aiUsage.budget.exceeded ? ' is-over' : ''}`}>
+                    <div className="ai-budget-head">
+                      <span className="rail-kicker">Budget</span>
+                      <strong>今日模型预算</strong>
+                      <span className="ai-budget-val">
+                        {aiUsage.budget.hasData ? formatTokens(aiUsage.budget.totalTokens) : '暂无数据'}
+                        {aiUsage.budget.limit > 0 ? ` / ${formatTokens(aiUsage.budget.limit)}` : ''}
+                      </span>
+                    </div>
+                    {aiUsage.budget.limit > 0 ? (
+                      <span className="ai-budget-track">
+                        <i
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(
+                                (aiUsage.budget.totalTokens / aiUsage.budget.limit) * 100,
+                                aiUsage.budget.hasData ? 1.5 : 0,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </span>
+                    ) : null}
+                    <p className="ai-budget-note">
+                      {aiUsage.budget.limit > 0
+                        ? aiUsage.budget.exceeded
+                          ? '已达上限：本轮起的 LLM 环节自动改成规则兜底，出刊不受影响，次日零点重新计数。'
+                          : `今日 ${formatNumber(aiUsage.budget.runs)} 轮已记录用量，超限后 LLM 环节自动跳过（预算闸可用环境变量 AI_DAILY_TOKEN_LIMIT 调整）。`
+                        : `预算闸已关闭（AI_DAILY_TOKEN_LIMIT=0），模型调用不受日限额约束。`}
+                    </p>
+                  </section>
+
                   <section className="admin-metrics">
                     <article>
                       <span><Bot size={14} /> 模型调用</span>

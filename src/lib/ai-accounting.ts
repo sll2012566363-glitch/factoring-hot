@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { appendAiUsage } from './ai-budget';
 
 /**
  * 模型调用记账。
@@ -60,6 +61,17 @@ export async function recordAiCall(
   client: SupabaseClient,
   entry: AiCallEntry,
 ): Promise<void> {
+  // 先把用量交给本轮的中转文件。放在写库之前：ai_calls 表可能还没迁移，
+  // 但预算闸照样要能工作——它读的是本轮中转 + pipeline_runs.metrics.ai。
+  await appendAiUsage({
+    kind: 'call',
+    purpose: entry.purpose,
+    model: entry.model,
+    ok: entry.ok,
+    tokensIn: entry.promptTokens ?? 0,
+    tokensOut: entry.completionTokens ?? 0,
+  });
+
   try {
     const { error } = await client.from('ai_calls').insert({
       purpose: entry.purpose,

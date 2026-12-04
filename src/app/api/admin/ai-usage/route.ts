@@ -6,12 +6,15 @@ import {
   byModel,
   byPurpose,
   dailySeries,
+  dailyTokenLimit,
   growth,
   recentFailures,
   recentRuns,
+  summarizeBudget,
   summarizeCalls,
   summarizeFunnel,
   summarizeScoring,
+  DAILY_TOKEN_LIMIT_ENV,
   type AiCallRow,
   type AiUsagePayload,
   type FunnelRow,
@@ -161,6 +164,13 @@ export async function GET(request: NextRequest) {
       funnel: summarizeFunnel(funnelRows.rows),
       scoring: summarizeScoring(scoredRows.rows),
     },
+    // 预算闸只用 pipeline_runs.metrics.ai，与 ai_calls 是否建表无关，
+    // 所以记账表还没迁移时这一块照样有数（只是要等新一轮管线跑过才有值）。
+    budget: summarizeBudget(
+      runs.rows,
+      dailyTokenLimit(process.env[DAILY_TOKEN_LIMIT_ENV]),
+      now,
+    ),
   };
 
   return NextResponse.json(payload, { headers: { 'Cache-Control': 'no-store' } });

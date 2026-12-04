@@ -15,6 +15,7 @@ import {
 import { isScriptInvoked } from '../lib/script-entry';
 import { fallbackDecision, readBatchDecisions } from '../lib/pre-filter-decisions';
 import { readUsage, recordAiCall } from '../lib/ai-accounting';
+import { checkAiBudget } from '../lib/ai-budget';
 import { isPurposeEnabled } from '../lib/ai-controls';
 import { resolveAiControls } from '../lib/ai-controls-env';
 
@@ -85,6 +86,16 @@ async function batchFilterWithLLM(articles: Article[]): Promise<Map<string, bool
   if (controls.note) console.log(`  ⚠ ${controls.note}`);
   if (!isPurposeEnabled(controls, 'pre_filter')) {
     console.log('  ⏸ 后台已关闭「预筛调用」：本轮按规则判定，不消耗模型额度');
+    fallbackOnLLMFailure(articles, results);
+    return results;
+  }
+
+  // 预算闸：今日 token 已超上限就不再发请求。预筛只是「筛掉明显无关的」，
+  // 规则兜底够用——比让整条链路在超预算后停摆一周要好。
+  const budget = await checkAiBudget(supabase, 'pre_filter');
+  if (budget.note) console.log(`  ⚠ ${budget.note}`);
+  if (budget.exceeded) {
+    console.log(`  ⏸ 今日模型用量已超预算（上限 ${budget.limit.toLocaleString()} tokens）：本轮按规则判定`);
     fallbackOnLLMFailure(articles, results);
     return results;
   }

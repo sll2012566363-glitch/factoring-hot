@@ -307,12 +307,32 @@ export function summarizeScoring(rows: FunnelRow[]): ScoringSummary {
 
 // ── 管线运行轨迹 ───────────────────────────────────────────────────────────
 
+/**
+ * 一轮管线记下的模型用量。写入口在 run-pipeline.ts，读入口在预算闸与后台。
+ * 字段名用下划线是为了跟库里既有 metrics 的写法（steps_ok 等）保持一致。
+ */
+export type RunAiMetrics = {
+  calls?: number;
+  failures?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  total_tokens?: number;
+  model?: string | null;
+  budget_exceeded?: boolean;
+};
+
 export type RunRow = {
   status: string;
   trigger: string | null;
   started_at: string;
   finished_at: string | null;
-  metrics: { steps_ok?: number; steps_total?: number; degraded?: boolean; degraded_steps?: string[] } | null;
+  metrics: {
+    steps_ok?: number;
+    steps_total?: number;
+    degraded?: boolean;
+    degraded_steps?: string[];
+    ai?: RunAiMetrics | null;
+  } | null;
 };
 
 export type RunPoint = {
@@ -338,6 +358,116 @@ export function recentRuns(rows: RunRow[], limit = 12): RunPoint[] {
   }));
 }
 
+// ── 预算闸 ────────────────────────────────────────────────────────────────
+
+export const DAILY_TOKEN_LIMIT_ENV = 'AI_DAILY_TOKEN_LIMIT';
+
+/**
+ * 默认每日上限。按 deepseek-chat 的量级估：一轮实时更新约 3–8 万 token，
+ * 一天 144 轮顶到 500 万；200 万是个「明显异常就拦住、正常跑不误伤」的数。
+ */
+export const DEFAULT_DAILY_TOKEN_LIMIT = 2_000_000;
+
+/**
+ * 解析每日 token 上限。
+ *
+ * 非法值回落默认值；**显式给 0 表示关掉预算闸**（与 `--max-minutes 0 = 不限`
+ * 的既有约定一致），负数同样按「关掉」处理——写成 -1 的人想表达的也是这个。
+ */
+export function dailyTokenLimit(raw?: string | null): number {
+  const text = String(raw ?? '').trim();
+  if (text === '') return DEFAULT_DAILY_TOKEN_LIMIT;
+  const parsed = Number(text);
+  // 先判「不是数」，再判「不是正数」：'abc' 是打字错误（回默认），
+  // '0' 是明确表态（关闸），两者不能归成一类。
+  if (!Number.isFinite(parsed)) return DEFAULT_DAILY_TOKEN_LIMIT;
+  if (parsed <= 0) return 0;
+  return Math.trunc(parsed);
+}
+
+/** 北京时间当日零点的 ISO 时间戳。与 shanghaiDay 同一口径，避免跨时区错账。 */
+export function shanghaiDayStartIso(now: number = Date.now()): string {
+  const shifted = new Date(now + 8 * 3600 * 1000);
+  const midnightUtc = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+  );
+  return new Date(midnightUtc - 8 * 3600 * 1000).toISOString();
+}
+
+export type AiMetricsRow = {
+  started_at: string;
+  // 真实的 metrics 里还有 steps_ok / degraded 等字段，这里只约束 ai 一块，
+  // 其余允许存在——否则每加一个字段都要回来改类型。
+  metrics: (Record<string, unknown> & { ai?: RunAiMetrics | null }) | null;
+};
+
+export type BudgetSummary = {
+  /** 统计窗口起点（北京时间今日零点） */
+  dayStart: string;
+  /** 今日已记录的轮次数（只算有 ai 用量的轮） */
+  runs: number;
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+  totalTokens: number;
+  limit: number;
+  exceeded: boolean;
+  /**
+   * 今日有没有任何一轮记下过用量。
+   * false 只代表「还没有数据」，不能读成「没花钱」——AI 控制台据此决定显示
+   * 「暂无数据」还是真正的 0。
+   */
+  hasData: boolean;
+};
+
+/**
+ * 汇总「今日」的模型用量。
+ *
+ * `limit` 传 0 表示不判超限（只求和）。
+ * 判定为超限有两种来源，任一成立即算：算出来的总量越线，或某一轮明确记了
+ * budget_exceeded（那一轮里子进程已经拒发请求，比总量更权威）。
+ */
+export function summarizeBudget(
+  rows: AiMetricsRow[],
+  limit: number,
+  now: number = Date.now(),
+): BudgetSummary {
+  const dayStart = shanghaiDayStartIso(now);
+  let runs = 0;
+  let calls = 0;
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let flagged = false;
+
+  for (const row of rows) {
+    if (!row.started_at || row.started_at < dayStart) continue;
+    const ai = row.metrics?.ai;
+    if (!ai) continue;
+    runs += 1;
+    calls += num(ai.calls);
+    tokensIn += num(ai.tokens_in);
+    tokensOut += num(ai.tokens_out);
+    if (ai.budget_exceeded === true) flagged = true;
+  }
+
+  const totalTokens = tokensIn + tokensOut;
+  const exceeded = flagged || (limit > 0 && totalTokens >= limit);
+
+  return {
+    dayStart,
+    runs,
+    calls,
+    tokensIn,
+    tokensOut,
+    totalTokens,
+    limit,
+    exceeded,
+    hasData: runs > 0,
+  };
+}
+
 // ── 接口响应 ───────────────────────────────────────────────────────────────
 
 /** GET /api/admin/ai-usage 的返回体。前端按这个结构渲染，后端按它填充。 */
@@ -359,4 +489,6 @@ export type AiUsagePayload = {
   } | null;
   pipeline: { runs: RunPoint[] };
   content: { funnel: FunnelSummary; scoring: ScoringSummary };
+  /** 今日预算闸状态。不依赖 ai_calls 表，记账表没建时同样有数。 */
+  budget: BudgetSummary;
 };
