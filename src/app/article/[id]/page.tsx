@@ -270,15 +270,18 @@ export default async function ArticleDetailPage({ params }: PageProps) {
                 articleId={article.id}
                 articleTitle={cleanDisplayTitle(article.title)}
               />
-              <Link href="/" className="soft-button">返回精选</Link>
-              <Link href={correctionHref} className="soft-button">本文有误</Link>
-              <a href={article.link} target="_blank" rel="noopener noreferrer"
-                className="primary-button">
-                查看原文
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                </svg>
-              </a>
+              {/* 三个链接按钮成组：空间不够时整组换行，不会把「查看原文」单独留在下一行 */}
+              <div className="article-foot-links">
+                <Link href="/" className="soft-button">返回精选</Link>
+                <Link href={correctionHref} className="soft-button">本文有误</Link>
+                <a href={article.link} target="_blank" rel="noopener noreferrer"
+                  className="primary-button">
+                  查看原文
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                  </svg>
+                </a>
+              </div>
             </div>
           </div>
         </div>

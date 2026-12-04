@@ -545,9 +545,16 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
      于是里面的按钮提前换行——1024 明明放得下一行。 */
   flex:1 1 auto;min-width:0;
 }
+/* 三个链接按钮必须一起走：不加这一层，「查看原文」会被单独拆到下一行，
+   剩下两个孤零零排在上一行末尾，比竖排好看不了多少。 */
+.article-foot-links{
+  display:flex;align-items:center;gap:10px;
+  flex:0 0 auto;flex-wrap:nowrap;
+}
 @media (max-width:720px){
   .article-foot-bar{flex-direction:column;align-items:flex-start;gap:14px}
   .article-foot-actions{justify-content:flex-start;margin-left:0;width:100%}
+  .article-foot-links{flex-wrap:wrap;justify-content:flex-start}
 }
 .related{margin:38px 0 0;padding:22px 0 0;border-top:2px solid var(--navy)}
 .related-list{list-style:none;margin:16px 0 0;padding:0;border-top:1px solid var(--line)}
