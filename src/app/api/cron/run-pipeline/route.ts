@@ -61,8 +61,13 @@ export async function GET(request: NextRequest) {
   if (!cronSecret) {
     return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 503 });
   }
+  // 密钥两种带法都认：`Authorization: Bearer` 与自定义头 `x-cron-secret`。
+  // 为什么要有第二种：本站的云网关会**替换** Authorization（换成它自己的内部凭证），
+  // 所以从站外经网关调用时，Bearer 永远对不上；自定义头能原样到达。
+  const secretHeader = request.headers.get('x-cron-secret');
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  const presented = secretHeader || (authHeader || '').replace(/^Bearer\s+/i, '').trim();
+  if (presented !== cronSecret) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

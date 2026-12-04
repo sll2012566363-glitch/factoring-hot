@@ -195,16 +195,49 @@ const pickOnlyIfSingle = (rows: WhoAmIRow[]): Attempt['outcome'] => {
   return pickSelfRow(rows);
 };
 
+/** 从进来的请求里取出云库需要的浏览器上下文。 */
+function contextFrom(request: NextRequest): CallContext {
+  return {
+    cookie: request.headers.get('cookie'),
+    origin: request.headers.get('origin') ?? cloudConfig.endpoint,
+    shareCode: request.headers.get('x-wb-share-code'),
+  };
+}
+
+/**
+ * 服务端代调用云库（REST 或 RPC 通用）。
+ *
+ * **所有需要「以调用者身份」访问云库的服务端代码都应该走这里**，不要自己拼
+ * 请求头。踩过的坑：`ai-models/test` 曾自己从 `authorization` 里取票，
+ * 而那个头被云网关换成它自己的内部凭证，于是取密钥永远 401，
+ * 界面却显示「请确认该模型仍然存在」——把人往错误方向带。
+ */
+export async function callCloud(
+  request: NextRequest,
+  path: string,
+  init: { method?: string; body?: string; timeoutMs?: number } = {},
+): Promise<Response> {
+  const token = readToken(request);
+  const headers: Record<string, string> = {
+    ...(cloudHeaders(token, contextFrom(request)) as Record<string, string>),
+  };
+  if (init.body) headers['content-type'] = 'application/json';
+
+  return fetch(`${cloudConfig.endpoint}${path}`, {
+    method: init.method ?? 'GET',
+    headers,
+    body: init.body,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
+  });
+}
+
 export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuardResult> {
   const token = readToken(request);
   if (!token) return deny(401, 'unauthenticated', '需要登录后访问');
 
   // 原样转发浏览器的上下文，这是让云库认得出「同一个客户端」的关键（见上方说明）。
-  const context: CallContext = {
-    cookie: request.headers.get('cookie'),
-    origin: request.headers.get('origin') ?? cloudConfig.endpoint,
-    shareCode: request.headers.get('x-wb-share-code'),
-  };
+  const context = contextFrom(request);
   const contextOnly: CallContext = { cookie: null, origin: null, shareCode: null };
 
   // 顺序试探，主力那条通常一次就成；只有它被拒才继续往下问，

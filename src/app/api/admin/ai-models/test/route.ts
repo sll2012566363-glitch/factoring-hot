@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireCloudAdmin } from '@/lib/admin-guard';
+import { callCloud, requireCloudAdmin } from '@/lib/admin-guard';
 import { adminRateLimit } from '@/lib/admin-rate-limit';
-import { cloudConfig } from '@/lib/cloud-config';
 import { describeConnectError, providerPreset } from '@/lib/ai-models';
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +51,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '请求体不是合法 JSON' }, { status: 400 });
   }
 
-  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   const idRaw = body.id;
   const id = typeof idRaw === 'number' ? idRaw : Number.isFinite(Number(idRaw)) && idRaw !== undefined && idRaw !== null && idRaw !== '' ? Number(idRaw) : null;
 
@@ -65,22 +63,33 @@ export async function POST(request: NextRequest) {
   if (id !== null) {
     if (!apiKey) {
       try {
-        const res = await fetch(`${cloudConfig.endpoint}/.cloud/database/rest/rpc/admin_ai_model_key`, {
+        const res = await callCloud(request, '/.cloud/database/rest/rpc/admin_ai_model_key', {
           method: 'POST',
-          headers: {
-            'x-wb-webapp-access-key': cloudConfig.publishableKey,
-            authorization: `Bearer ${token}`,
-            'content-type': 'application/json',
-          },
           body: JSON.stringify({ p_id: id }),
-          cache: 'no-store',
-          signal: AbortSignal.timeout(8_000),
+          timeoutMs: 8_000,
         });
         if (!res.ok) {
-          return NextResponse.json({ error: '读取密钥失败，请确认该模型仍然存在' }, { status: 502 });
+          // 状态码决定话术：401 是身份问题（票没带上或被拒），404 才是模型/函数不存在。
+          // 以前一律说「请确认该模型仍然存在」，实际是取票失败，把人带偏了。
+          if (res.status === 401 || res.status === 403) {
+            return NextResponse.json(
+              { error: '读取密钥时身份被云库拒绝，请刷新页面后重试；仍不行请退出重新登录。', code: 'cloud_auth_rejected' },
+              { status: 401 }
+            );
+          }
+          return NextResponse.json(
+            { error: `读取密钥失败（HTTP ${res.status}），请确认该模型仍然存在` },
+            { status: 502 }
+          );
         }
         const raw = await res.json().catch(() => null);
         apiKey = typeof raw === 'string' ? raw : Array.isArray(raw) ? String(raw[0] ?? '') : '';
+        if (!apiKey) {
+          return NextResponse.json(
+            { error: '这个模型没有存到可用的密钥，请重新添加一次模型。' },
+            { status: 409 }
+          );
+        }
       } catch {
         return NextResponse.json({ error: '暂时无法读取密钥，请稍后重试' }, { status: 502 });
       }
@@ -88,16 +97,10 @@ export async function POST(request: NextRequest) {
 
     if (!baseUrl || !model) {
       try {
-        const res = await fetch(
-          `${cloudConfig.endpoint}/.cloud/database/rest/ai_models?id=eq.${encodeURIComponent(String(id))}&select=provider,base_url,model`,
-          {
-            headers: {
-              'x-wb-webapp-access-key': cloudConfig.publishableKey,
-              authorization: `Bearer ${token}`,
-            },
-            cache: 'no-store',
-            signal: AbortSignal.timeout(8_000),
-          }
+        const res = await callCloud(
+          request,
+          `/.cloud/database/rest/ai_models?id=eq.${encodeURIComponent(String(id))}&select=provider,base_url,model`,
+          { timeoutMs: 8_000 }
         );
         const rows = (await res.json().catch(() => null)) as
           | { provider?: string; base_url?: string; model?: string }[]
