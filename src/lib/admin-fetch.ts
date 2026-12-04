@@ -46,6 +46,10 @@ async function forceRefreshToken(): Promise<string | null> {
 
 function withAuth(init: RequestInit | undefined, token: string): RequestInit {
   const headers = new Headers(init?.headers);
+  // 真正的通道：云网关会把 Authorization 整个换成它自己的内部凭证，
+  // 只有自定义头能原样到达服务端（见 lib/admin-guard.ts 顶部实测说明）。
+  headers.set('x-admin-token', token);
+  // 照样发一份标准 Authorization：本地开发不经网关时，服务端兜底认它。
   headers.set('authorization', `Bearer ${token}`);
   return { ...init, headers, cache: 'no-store' };
 }

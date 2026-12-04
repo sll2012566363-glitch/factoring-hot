@@ -36,10 +36,27 @@ function deny(status: number, code: string, message: string): AdminGuardResult {
   return { ok: false, status, code, message };
 }
 
-function readBearer(request: NextRequest): string {
+/**
+ * 取调用方带过来的 access token。
+ *
+ * ⚠️ 这里有个踩了很久的坑：**云网关会无条件替换 `Authorization` 头**。
+ * 实测（2026-12-04）：客户端发什么都一样，到服务端时 `authorization` 永远
+ * 是网关自己的 47 字符内部凭证。于是门禁一直在拿网关的票去问「你是谁」，
+ * 云库回 `invalid_grant`，前端就永远看到「登录状态已失效」——而浏览器里
+ * 其它云库调用（浏览、点赞、ensure_profile）都走 SDK 直连云库，不经过这一层，
+ * 所以看起来「账号明明是好的」，极难定位。
+ *
+ * 因此约定：调用方把 token 放在自定义头 `x-admin-token` 里（实测可原样穿透）。
+ * `Authorization` 只在本地开发（不经网关）时作为兜底，且要求它看起来像 JWT——
+ * 否则会把网关那串内部凭证当成用户票，又回到同一个坑里。
+ */
+function readToken(request: NextRequest): string {
+  const custom = (request.headers.get('x-admin-token') || '').trim();
+  if (custom) return custom;
+
   const header = request.headers.get('authorization') || '';
-  if (!header.toLowerCase().startsWith('bearer ')) return '';
-  return header.slice(7).trim();
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  return bearer.split('.').length === 3 ? bearer : '';
 }
 
 type WhoAmIRow = { user_id: string; role: string; status: string };
@@ -81,7 +98,7 @@ function describeAuthFailure(body: unknown): { code: string; message: string } {
 }
 
 export async function requireCloudAdmin(request: NextRequest): Promise<AdminGuardResult> {
-  const token = readBearer(request);
+  const token = readToken(request);
   if (!token) return deny(401, 'unauthenticated', '需要登录后访问');
 
   let rows: WhoAmIRow[] | null = null;
