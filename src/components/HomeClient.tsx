@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { Article, EventCluster } from '@/types';
 import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
+import { pickSideArticles } from '@/lib/front-page';
 import { formatTierScore, toTierScore } from '@/lib/score-tier';
 
 /**
@@ -173,13 +174,8 @@ export default function HomeClient({
     const lead = ranked[0] || null;
 
     // 副头条尽量与头条不同栏目、不同信源，避免头版三条全是同一个话题。
-    const side: Article[] = [];
-    for (const article of ranked.slice(1)) {
-      if (side.length >= 2) break;
-      if (side.some((item) => item.source_name === article.source_name)) continue;
-      if (side.length === 0 && lead && article.category === lead.category) continue;
-      side.push(article);
-    }
+    // 具体放宽梯度见 lib/front-page.ts：单栏目素材占多数时不会留空栏。
+    const side = pickSideArticles(ranked, lead, 2);
 
     // 分栏里必须排掉已经上头条/副头条的文章，否则同一篇会在头版出现三遍。
     const heroIds = new Set<string>();
@@ -285,7 +281,7 @@ export default function HomeClient({
       </section>
 
       {lead && (
-        <section className="front-lead" aria-label="头版头条">
+        <section className={`front-lead ${side.length ? '' : 'is-solo'}`} aria-label="头版头条">
           <article className="lead-main">
             <div className="lead-main-label">
               <span className="lead-tag">{SECTION_NAMES[lead.category] || '行业信号'}</span>
@@ -340,7 +336,7 @@ export default function HomeClient({
             <p>同一批资讯按栏目再分一次：不让单一热门话题占满版面，也方便按需跳读。</p>
           </div>
 
-          <div className="desk-grid">
+          <div className={`desk-grid ${desks.length === 1 ? 'is-single' : ''}`}>
             {desks.map((desk) => (
               <section className="desk" key={desk.id}>
                 <header className="desk-head">
