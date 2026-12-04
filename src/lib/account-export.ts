@@ -1,4 +1,4 @@
-import type { ArticleLikeRow, ArticleViewRow, Profile } from '@/lib/cloud';
+import type { ArticleFavoriteRow, ArticleLikeRow, ArticleViewRow, Profile } from '@/lib/cloud';
 
 /**
  * 个人数据导出。
@@ -9,7 +9,8 @@ import type { ArticleLikeRow, ArticleViewRow, Profile } from '@/lib/cloud';
  */
 
 export type AccountExport = {
-  schemaVersion: '1';
+  /** v2 起包含收藏；v1 的文件没有 favorites 字段，读的时候按空数组处理 */
+  schemaVersion: '2';
   exportedAt: string;
   note: string;
   account: {
@@ -22,7 +23,8 @@ export type AccountExport = {
     createdAt: string;
     lastSeenAt: string;
   };
-  counts: { likes: number; views: number };
+  counts: { favorites: number; likes: number; views: number };
+  favorites: Array<{ articleId: string; articleTitle: string; createdAt: string }>;
   likes: Array<{ articleId: string; articleTitle: string; createdAt: string }>;
   views: Array<{ articleId: string; articleTitle: string; sourceName: string; path: string; createdAt: string }>;
 };
@@ -31,10 +33,11 @@ export function buildAccountExport(
   profile: Profile | null,
   likes: ArticleLikeRow[],
   views: ArticleViewRow[],
+  favorites: ArticleFavoriteRow[] = [],
   now: number = Date.now()
 ): AccountExport {
   return {
-    schemaVersion: '1',
+    schemaVersion: '2',
     exportedAt: new Date(now).toISOString(),
     note: '保理 HOT 站内个人数据导出：仅含本人可读内容，不含他人数据与风控审计记录。',
     account: {
@@ -47,7 +50,12 @@ export function buildAccountExport(
       createdAt: profile?.created_at ?? '',
       lastSeenAt: profile?.last_seen_at ?? '',
     },
-    counts: { likes: likes.length, views: views.length },
+    counts: { favorites: favorites.length, likes: likes.length, views: views.length },
+    favorites: favorites.map((row) => ({
+      articleId: row.article_id,
+      articleTitle: row.article_title,
+      createdAt: row.created_at,
+    })),
     likes: likes.map((row) => ({
       articleId: row.article_id,
       articleTitle: row.article_title,

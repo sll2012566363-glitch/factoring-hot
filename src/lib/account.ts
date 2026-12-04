@@ -7,6 +7,7 @@ import type {
   AdminOverview,
   AdminTopArticle,
   AdminUser,
+  ArticleFavoriteRow,
   ArticleLikeRow,
   ArticleViewRow,
   AuditLogRow,
@@ -69,6 +70,55 @@ export async function updateMyProfile(name: string, org: string): Promise<Profil
     return null;
   }
   return unwrapProfile(data);
+}
+
+// ── 收藏（与点赞分开：点赞=认同，收藏=待读/备用） ──
+
+export async function fetchMyFavorites(userId: string, limit = 50): Promise<ArticleFavoriteRow[]> {
+  const { data, error } = await cloud.database
+    .from('article_favorites')
+    .select('*')
+    .eq('owner_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  return (data as ArticleFavoriteRow[]) || [];
+}
+
+export async function isFavorited(articleId: string, userId: string): Promise<boolean> {
+  const { data, error } = await cloud.database
+    .from('article_favorites')
+    .select('id')
+    .eq('owner_id', userId)
+    .eq('article_id', articleId)
+    .maybeSingle();
+  return !error && Boolean(data);
+}
+
+export async function addFavorite(articleId: string, articleTitle: string): Promise<boolean> {
+  const { error } = await cloud.database.from('article_favorites').insert({
+    article_id: articleId,
+    article_title: articleTitle,
+  });
+  // 23505 = 已经收藏过，按成功处理（重复点击不该报错）
+  if (error && error.code !== '23505') {
+    console.error('favorite failed:', error);
+    return false;
+  }
+  return true;
+}
+
+export async function removeFavorite(articleId: string, userId: string): Promise<boolean> {
+  const { error } = await cloud.database
+    .from('article_favorites')
+    .delete()
+    .eq('owner_id', userId)
+    .eq('article_id', articleId);
+  if (error) {
+    console.error('unfavorite failed:', error);
+    return false;
+  }
+  return true;
 }
 
 // ── 登录痕迹 ──

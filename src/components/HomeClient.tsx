@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowUpRight, FileClock, LayoutList, Sparkles, Tags } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { Article, EventCluster } from '@/types';
@@ -71,6 +71,24 @@ function formatDateLabel(dateStr: string): string {
   return `${monthDay} ${date.weekday}`;
 }
 
+/**
+ * 距上次采集过了多久。绝对时间看不出「是不是停了」，相对时间一眼就知道。
+ * 负数（服务器时钟快于浏览器）按「刚刚」处理，不显示「-3 分钟前」这种怪话。
+ */
+function freshnessText(value: string | null, now: number): { text: string; stale: boolean } {
+  if (!value) return { text: '', stale: false };
+  const diffMs = now - new Date(value).getTime();
+  if (!Number.isFinite(diffMs)) return { text: '', stale: false };
+  const minutes = Math.max(0, Math.round(diffMs / 60000));
+  if (minutes < 1) return { text: '刚刚更新', stale: false };
+  // 管线每小时一轮，超过 3 小时没动静基本就是停了
+  const stale = minutes >= 180;
+  if (minutes < 60) return { text: `${minutes} 分钟前更新`, stale };
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return { text: `${hours} 小时前更新`, stale };
+  return { text: `${Math.round(hours / 24)} 天前更新`, stale };
+}
+
 function formatClock(value: string | null): string {
   if (!value) return '等待首次抓取';
   return new Intl.DateTimeFormat('zh-CN', {
@@ -115,6 +133,19 @@ export default function HomeClient({
   events?: EventCluster[];
 }) {
   const router = useRouter();
+
+  // 相对时间只在挂载后算：服务端渲染那一刻的「几分钟前」到浏览器手里已经过期，
+  // 直接 SSR 会闪一下再跳字（还会触发 hydration 不一致警告）。
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const freshness = useMemo(
+    () => (now === null ? { text: '', stale: false } : freshnessText(lastFetchedAt, now)),
+    [lastFetchedAt, now]
+  );
 
   // 资讯流 60 秒自刷新：抓取任务落地后用户不必等 ISR 长周期。
   useEffect(() => {
@@ -247,7 +278,10 @@ export default function HomeClient({
         <span>{edition.isToday ? '今日入选' : '最近批次'} <strong>{edition.poolCount}</strong> 篇</span>
         <span>覆盖 <strong>{edition.sourceCount}</strong> 个信源</span>
         <span>最高 <strong>{edition.maxScore}</strong> 分</span>
-        <span className="front-masthead-time">采集至 {formatClock(lastFetchedAt)}</span>
+        <span className={`front-masthead-time ${freshness.stale ? 'is-stale' : ''}`}>
+          采集至 {formatClock(lastFetchedAt)}
+          {freshness.text && <> · {freshness.text}</>}
+        </span>
       </section>
 
       {lead && (

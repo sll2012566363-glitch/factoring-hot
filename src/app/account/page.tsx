@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, Clock3, Download, Heart, ShieldCheck, Trash2, UserRound } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Clock3, Download, Heart, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
   deleteMyAccount,
+  fetchMyFavorites,
   fetchMyLikes,
   fetchMyLoginHistory,
   fetchMyViews,
@@ -15,9 +16,9 @@ import {
   type LoginHistoryRow,
 } from '@/lib/account';
 import { buildAccountExport, exportFileName } from '@/lib/account-export';
-import type { ArticleLikeRow, ArticleViewRow } from '@/lib/cloud';
+import type { ArticleFavoriteRow, ArticleLikeRow, ArticleViewRow } from '@/lib/cloud';
 
-type Tab = 'profile' | 'likes' | 'history' | 'data';
+type Tab = 'profile' | 'favorites' | 'likes' | 'history' | 'data';
 
 function formatTime(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -37,6 +38,7 @@ export default function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [likes, setLikes] = useState<ArticleLikeRow[]>([]);
+  const [favorites, setFavorites] = useState<ArticleFavoriteRow[]>([]);
   const [views, setViews] = useState<ArticleViewRow[]>([]);
   const [exporting, setExporting] = useState(false);
   const [dataMessage, setDataMessage] = useState('');
@@ -53,6 +55,7 @@ export default function AccountPage() {
   useEffect(() => {
     if (!session) return;
     void fetchMyLikes(session.user.id, 30).then(setLikes);
+    void fetchMyFavorites(session.user.id, 40).then(setFavorites);
     void fetchMyViews(session.user.id, 40).then(setViews);
     void fetchMyLoginHistory(6).then(setLogins);
   }, [session]);
@@ -76,11 +79,12 @@ export default function AccountPage() {
     setExporting(true);
     setDataMessage('');
     try {
-      const [allLikes, allViews] = await Promise.all([
+      const [allLikes, allViews, allFavorites] = await Promise.all([
         fetchMyLikes(session.user.id, 1000),
         fetchMyViews(session.user.id, 1000),
+        fetchMyFavorites(session.user.id, 1000),
       ]);
-      const payload = buildAccountExport(profile, allLikes, allViews);
+      const payload = buildAccountExport(profile, allLikes, allViews, allFavorites);
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -90,7 +94,9 @@ export default function AccountPage() {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      setDataMessage(`已导出：账号资料、${payload.counts.likes} 条点赞、${payload.counts.views} 条阅读记录。`);
+      setDataMessage(
+        `已导出：账号资料、${payload.counts.favorites} 条收藏、${payload.counts.likes} 条点赞、${payload.counts.views} 条阅读记录。`
+      );
     } catch {
       setDataMessage('导出失败，请稍后再试。');
     }
@@ -159,6 +165,7 @@ export default function AccountPage() {
 
           <div className="account-tabs" role="tablist">
             <button type="button" className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>个人资料</button>
+            <button type="button" className={tab === 'favorites' ? 'active' : ''} onClick={() => setTab('favorites')}>我的收藏 <span>{favorites.length}</span></button>
             <button type="button" className={tab === 'likes' ? 'active' : ''} onClick={() => setTab('likes')}>我的点赞 <span>{likes.length}</span></button>
             <button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>阅读记录 <span>{views.length}</span></button>
             <button type="button" className={tab === 'data' ? 'active' : ''} onClick={() => setTab('data')}>数据与账号</button>
@@ -228,6 +235,23 @@ export default function AccountPage() {
             </section>
           )}
 
+          {tab === 'favorites' && (
+            <section className="account-list">
+              {favorites.length === 0 ? (
+                <p className="account-empty-text"><Bookmark size={16} /> 还没有收藏。读到想留着的文章，点一下「收藏」，它就留在这里。</p>
+              ) : favorites.map((item) => (
+                <Link key={item.id} href={`/article/${item.article_id}`} className="account-row">
+                  <span className="account-row-icon"><Bookmark size={14} /></span>
+                  <span className="account-row-main">
+                    <strong>{item.article_title}</strong>
+                    <small>收藏于 {formatTime(item.created_at)}</small>
+                  </span>
+                  <ArrowUpRight size={15} />
+                </Link>
+              ))}
+            </section>
+          )}
+
           {tab === 'likes' && (
             <section className="account-list">
               {likes.length === 0 ? (
@@ -274,7 +298,7 @@ export default function AccountPage() {
                   <Download size={14} /> {exporting ? '正在打包…' : '下载 JSON'}
                 </button>
                 <span className="account-data-note">
-                  当前可见：点赞 {likes.length} 条 · 阅读 {views.length} 条（导出会取全量上限 1000 条）
+                  当前可见：收藏 {favorites.length} 条 · 点赞 {likes.length} 条 · 阅读 {views.length} 条（导出会取全量上限 1000 条）
                 </span>
               </div>
 
@@ -285,7 +309,7 @@ export default function AccountPage() {
                 <p>注销是立即生效且不可撤销的。执行后会删除：</p>
                 <ul>
                   <li>你的账号资料（名称、机构、联系方式）</li>
-                  <li>你的全部点赞记录</li>
+                  <li>你的全部点赞与收藏记录</li>
                   <li>你的全部阅读记录</li>
                 </ul>
                 <p>

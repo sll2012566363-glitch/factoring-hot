@@ -1077,6 +1077,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .article-like:hover{border-color:var(--red);color:var(--red)}
 .article-like.is-liked{border-color:var(--red);color:var(--red);background:var(--red-soft)}
 .article-like:disabled{opacity:.6;cursor:wait}
+/* 收藏用藏青，与点赞的中国红区分开：两个动作不是同一件事 */
+.article-like.is-favorited{border-color:var(--navy);color:var(--navy);background:var(--navy-soft)}
 .article-like-hint{font-size:11px;color:var(--muted)}
 
 /* ── 编辑精选 · 头版版面 ──────────────────────────────────
@@ -1088,6 +1090,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .front-masthead-date{font-family:var(--serif);font-size:14px;color:var(--navy);font-weight:600;letter-spacing:.02em}
 .front-masthead-sep{width:1px;height:14px;background:var(--line)}
 .front-masthead-time{margin-left:auto;color:var(--muted)}
+/* 超过 3 小时没采集：不是装饰，是「管线可能停了」的信号，用红字提醒 */
+.front-masthead-time.is-stale{color:var(--red);font-weight:600}
 
 .front-lead{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);margin:0 0 24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
 .lead-main{display:flex;flex-direction:column;padding-right:28px;border-right:1px solid var(--line)}

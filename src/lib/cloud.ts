@@ -73,6 +73,19 @@ export type ArticleLikeInsert = {
   article_title: string;
 };
 
+export type ArticleFavoriteRow = {
+  id: number;
+  owner_id: string;
+  article_id: string;
+  article_title: string;
+  created_at: string;
+};
+
+export type ArticleFavoriteInsert = {
+  article_id: string;
+  article_title: string;
+};
+
 export type AdminOverview = {
   users: number;
   active_users_7d: number;
@@ -146,6 +159,12 @@ type Database = {
         Row: ArticleLikeRow;
         Insert: ArticleLikeInsert & { owner_id?: string };
         Update: Partial<ArticleLikeInsert>;
+        Relationships: [];
+      };
+      article_favorites: {
+        Row: ArticleFavoriteRow;
+        Insert: ArticleFavoriteInsert & { owner_id?: string };
+        Update: Partial<ArticleFavoriteInsert>;
         Relationships: [];
       };
       // 公开只读（RLS: USING(true)），写入只能走 admin_set_ai_control()。

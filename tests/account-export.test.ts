@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAccountExport, exportFileName } from '../src/lib/account-export';
-import type { ArticleLikeRow, ArticleViewRow, Profile } from '../src/lib/cloud';
+import type { ArticleFavoriteRow, ArticleLikeRow, ArticleViewRow, Profile } from '../src/lib/cloud';
 
 const NOW = Date.parse('2026-12-03T04:00:00Z');
 
@@ -25,6 +25,14 @@ const like: ArticleLikeRow = {
   created_at: '2026-12-01T02:00:00.000Z',
 };
 
+const favorite: ArticleFavoriteRow = {
+  id: 3,
+  owner_id: 'EchhGXFadSANiCSaVim2wQ',
+  article_id: 'a-3',
+  article_title: '融资性贸易的司法认定',
+  created_at: '2026-12-02T08:00:00.000Z',
+};
+
 const view: ArticleViewRow = {
   id: 2,
   owner_id: 'EchhGXFadSANiCSaVim2wQ',
@@ -39,8 +47,8 @@ const view: ArticleViewRow = {
 
 describe('buildAccountExport', () => {
   it('账号、点赞、阅读三块都映射到固定字段', () => {
-    const payload = buildAccountExport(profile, [like], [view], NOW);
-    assert.equal(payload.schemaVersion, '1');
+    const payload = buildAccountExport(profile, [like], [view], [], NOW);
+    assert.equal(payload.schemaVersion, '2');
     assert.equal(payload.exportedAt, '2026-12-03T04:00:00.000Z');
     assert.equal(payload.account.displayName, '张三');
     assert.equal(payload.account.org, '某保理公司');
@@ -51,21 +59,21 @@ describe('buildAccountExport', () => {
   });
 
   it('不导出 owner_id / session_id 这类内部标识', () => {
-    const payload = buildAccountExport(profile, [like], [view], NOW);
+    const payload = buildAccountExport(profile, [like], [view], [], NOW);
     const serialized = JSON.stringify(payload);
     assert.ok(!serialized.includes('EchhGXFadSANiCSaVim2wQ'));
     assert.ok(!serialized.includes('s-1'));
   });
 
   it('档案还没加载出来时给空串，不抛错', () => {
-    const payload = buildAccountExport(null, [], [], NOW);
+    const payload = buildAccountExport(null, [], [], [], NOW);
     assert.equal(payload.account.displayName, '');
     assert.equal(payload.account.role, '');
-    assert.deepEqual(payload.counts, { likes: 0, views: 0 });
+    assert.deepEqual(payload.counts, { favorites: 0, likes: 0, views: 0 });
   });
 
   it('说明里写明不含他人数据与审计记录', () => {
-    const payload = buildAccountExport(profile, [], [], NOW);
+    const payload = buildAccountExport(profile, [], [], [], NOW);
     assert.ok(payload.note.includes('不含他人数据'));
     assert.ok(payload.note.includes('审计'));
   });
@@ -78,5 +86,22 @@ describe('exportFileName', () => {
 
   it('UTC 下午仍属当天', () => {
     assert.equal(exportFileName(Date.parse('2026-12-03T04:00:00Z')), '保理HOT-我的数据-20261203.json');
+  });
+});
+
+describe('buildAccountExport · 收藏', () => {
+  it('收藏单独计数、单独成块，不和点赞混在一起', () => {
+    const payload = buildAccountExport(profile, [like], [view], [favorite], NOW);
+    assert.equal(payload.counts.favorites, 1);
+    assert.equal(payload.counts.likes, 1);
+    assert.equal(payload.favorites.length, 1);
+    assert.equal(payload.favorites[0].articleId, 'a-3');
+    assert.equal(payload.favorites[0].articleTitle, '融资性贸易的司法认定');
+  });
+
+  it('不传收藏时按空数组处理，不产出 undefined', () => {
+    const payload = buildAccountExport(profile, [like], [view], undefined, NOW);
+    assert.deepEqual(payload.favorites, []);
+    assert.equal(payload.counts.favorites, 0);
   });
 });
