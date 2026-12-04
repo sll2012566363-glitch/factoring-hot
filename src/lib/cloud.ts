@@ -33,6 +33,10 @@ export type Profile = {
   status: UserStatus;
   created_at: string;
   last_seen_at: string;
+  /** 最近一次「真正登录」（record_login 写入），每次登录都会刷新；区别于每次访问都会变的 last_seen_at */
+  last_login_at?: string | null;
+  /** 上次登录用的方式：phone / email / wechat / workbuddy / other */
+  last_login_method?: string | null;
 };
 
 export type ArticleViewRow = {

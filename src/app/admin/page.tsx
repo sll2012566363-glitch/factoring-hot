@@ -54,7 +54,14 @@ import {
   providerPreset,
   type AiModelRow,
 } from '@/lib/ai-models';
-import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '@/lib/audit';
+import {
+  AUDIT_GROUP_LABELS,
+  auditGroup,
+  describeAuditAction,
+  describeAuditDetail,
+  describeAuditTarget,
+  type AuditGroup,
+} from '@/lib/audit';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZES,
@@ -159,6 +166,8 @@ export default function AdminPage() {
   const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [audit, setAudit] = useState<AuditLogRow[]>([]);
+  const [auditFilter, setAuditFilter] = useState<AuditGroup | 'all'>('all');
+  const [auditQuery, setAuditQuery] = useState('');
   const [days, setDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1727,22 +1736,70 @@ export default function AdminPage() {
             </div>
           )}
 
-          {tab === 'audit' && (
+          {tab === 'audit' && (() => {
+            const q = auditQuery.trim().toLowerCase();
+            const shown = audit.filter((row) => {
+              if (auditFilter !== 'all' && auditGroup(row.action) !== auditFilter) return false;
+              if (!q) return true;
+              const hay = [row.actor_name, row.target_name, row.action, row.actor_id, row.target_id]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return hay.includes(q);
+            });
+            return (
             <section className="admin-block">
               <div className="admin-block-head">
                 <div><span className="rail-kicker">Audit trail</span><h2>登录与后台操作</h2></div>
-                <span className="admin-block-note">最近 {audit.length} 条 · 只读</span>
+                <span className="admin-block-note">
+                  最近 {audit.length} 条 · 当前显示 {shown.length} 条 · 只读
+                </span>
               </div>
+
+              <div className="audit-filter">
+                <div className="audit-filter-tabs">
+                  <button
+                    type="button"
+                    className={auditFilter === 'all' ? 'active' : ''}
+                    onClick={() => setAuditFilter('all')}
+                  >
+                    全部 <span>{audit.length}</span>
+                  </button>
+                  {(Object.keys(AUDIT_GROUP_LABELS) as AuditGroup[]).map((group) => {
+                    const count = audit.filter((row) => auditGroup(row.action) === group).length;
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        className={auditFilter === group ? 'active' : ''}
+                        onClick={() => setAuditFilter(group)}
+                      >
+                        {AUDIT_GROUP_LABELS[group]} <span>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="search"
+                  value={auditQuery}
+                  onChange={(event) => setAuditQuery(event.target.value)}
+                  placeholder="按操作人 / 对象筛选"
+                  aria-label="按操作人或对象筛选审计记录"
+                />
+              </div>
+
               {audit.length === 0 ? (
                 <p className="account-empty-text">
                   还没有审计记录。用户下次登录、或你调整角色 / 启停账号时，这里会出现对应条目。
                 </p>
+              ) : shown.length === 0 ? (
+                <p className="account-empty-text">当前筛选条件下没有记录。</p>
               ) : (
                 <div className="admin-table-wrap">
                   <table className="admin-table">
                     <thead><tr><th>时间</th><th>动作</th><th>操作人</th><th>对象</th><th>说明</th></tr></thead>
                     <tbody>
-                      {audit.map((row) => {
+                      {shown.map((row) => {
                         const meta = describeAuditAction(row.action);
                         const detail = [describeAuditDetail(row.action, row.detail), meta.hint].filter(Boolean).join(' · ');
                         const actorRole = row.actor_role === 'admin'
@@ -1776,12 +1833,13 @@ export default function AdminPage() {
                   管理员通过 admin_audit_logs() 读取，只能读，没有改和删的通道——日志能被编辑就不叫审计了。
                 </p>
                 <p>
-                  「登录」按 8 小时去重，避免每刷新一次页面就记一条；
+                  「登录」记真实登录（每次登录一条），「活跃访问」按 8 小时去重，避免每刷新一次页面就记一条；
                   被停用账号的每次尝试会单独记为「停用期间尝试登录」，那是判断有人在硬试的信号。
                 </p>
               </div>
             </section>
-          )}
+            );
+          })()}
         </>
       )}
     </AppShell>

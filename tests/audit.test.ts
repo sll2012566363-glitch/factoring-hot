@@ -1,12 +1,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeAuditAction, describeAuditDetail, describeAuditTarget } from '../src/lib/audit';
+import {
+  AUDIT_GROUP_LABELS,
+  auditGroup,
+  describeAuditAction,
+  describeAuditDetail,
+  describeAuditTarget,
+} from '../src/lib/audit';
 
 describe('describeAuditAction', () => {
   it('已知动作翻成中文并带色调', () => {
-    assert.equal(describeAuditAction('login').label, '登录');
+    assert.equal(describeAuditAction('signin').label, '登录');
     assert.equal(describeAuditAction('admin_set_status').tone, 'gold');
     assert.equal(describeAuditAction('login_blocked').tone, 'red');
+  });
+
+  it('「真实登录」与「每日活跃访问」必须能分开——同名会让审计失去区分度', () => {
+    assert.equal(describeAuditAction('signin').label, '登录');
+    assert.equal(describeAuditAction('login').label, '活跃访问');
+    assert.notEqual(describeAuditAction('signin').label, describeAuditAction('login').label);
   });
 
   it('未知动作原样显示——审计里出现新动作时必须看得见，不能吞成「未知」', () => {
@@ -96,5 +108,36 @@ describe('describeAuditTarget · 处理反馈', () => {
 
   it('不传 action 时保持老行为（向后兼容）', () => {
     assert.ok(describeAuditTarget(null, 'EchhGXFadSANiCSaVim2wQ').includes('已注销'));
+  });
+});
+
+describe('auditGroup · 后台筛选分组', () => {
+  it('登录类归 auth', () => {
+    for (const action of ['signin', 'login', 'login_blocked', 'signup']) {
+      assert.equal(auditGroup(action), 'auth', action);
+    }
+  });
+
+  it('权限类与 AI 类分开', () => {
+    assert.equal(auditGroup('admin_set_role'), 'account');
+    assert.equal(auditGroup('admin_set_ai_control'), 'ai');
+    assert.equal(auditGroup('admin_delete_ai_model'), 'ai');
+  });
+
+  it('没登记的新动作落在 other，不会在筛选里凭空消失', () => {
+    assert.equal(auditGroup('brand_new_action'), 'other');
+    assert.equal(auditGroup(''), 'other');
+    assert.ok(AUDIT_GROUP_LABELS.other);
+  });
+});
+
+describe('describeAuditDetail · 登录方式', () => {
+  it('signin 带上登录方式', () => {
+    assert.equal(describeAuditDetail('signin', { method: 'phone' }), '方式：手机号验证码');
+    assert.equal(describeAuditDetail('signin', { method: 'wechat' }), '方式：微信扫码');
+  });
+
+  it('方式未知时原样回显，不吞成空', () => {
+    assert.equal(describeAuditDetail('signin', { method: 'carrier-pigeon' }), '方式：carrier-pigeon');
   });
 });

@@ -71,6 +71,48 @@ export async function updateMyProfile(name: string, org: string): Promise<Profil
   return unwrapProfile(data);
 }
 
+// ── 登录痕迹 ──
+
+/** 与库函数 record_login 的入参白名单一致，写错会被改名成 other */
+export type LoginMethod = 'phone' | 'email' | 'wechat' | 'workbuddy' | 'other';
+
+export const LOGIN_METHOD_LABELS: Record<string, string> = {
+  phone: '手机号验证码',
+  email: '邮箱验证码',
+  wechat: '微信扫码',
+  workbuddy: 'WorkBuddy 账号',
+  other: '其他方式',
+  unknown: '未知方式',
+};
+
+/**
+ * 记一次真实登录。
+ *
+ * 为什么不在 ensureProfile 里做：ensureProfile 每次页面加载都会调，
+ * 记下来的是「最近访问」而不是「最近登录」。这里只在 SDK 报 SIGNED_IN 时调一次。
+ */
+export async function recordLogin(method: LoginMethod): Promise<void> {
+  const { error } = await cloud.database.rpc('record_login', { p_method: method });
+  // 记账失败不影响登录本身，静默即可
+  if (error) console.warn('record_login failed:', error.message);
+}
+
+export type LoginHistoryRow = {
+  created_at: string;
+  action: string;
+  method: string;
+};
+
+/** 本人的登录历史（函数内部只查 actor_id = 自己，管理员也看不到别人的） */
+export async function fetchMyLoginHistory(limit = 8): Promise<LoginHistoryRow[]> {
+  const { data, error } = await cloud.database.rpc('my_login_history', { p_limit: limit });
+  if (error) {
+    console.error('my_login_history failed:', error);
+    return [];
+  }
+  return (data as LoginHistoryRow[]) || [];
+}
+
 // 必须显式按 owner_id 过滤：RLS 对管理员是放开的（能看全站），
 // 只靠策略会让管理员在自己的"我的点赞/阅读记录"里看到全部用户的数据。
 export async function fetchMyLikes(userId: string, limit = 20): Promise<ArticleLikeRow[]> {

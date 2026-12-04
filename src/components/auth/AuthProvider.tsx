@@ -6,10 +6,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { cloud, type Profile } from '@/lib/cloud';
-import { ensureProfile, loadMyProfile } from '@/lib/account';
+import { ensureProfile, loadMyProfile, recordLogin, type LoginMethod } from '@/lib/account';
 import LoginPanel from '@/components/auth/LoginPanel';
 
 type SessionLike = {
@@ -35,6 +36,9 @@ type AuthContextValue = {
   /** 账号被停用时非空：已强制登出，页面顶部据此提示原因。 */
   blockedMessage: string;
   clearBlocked: () => void;
+  /** 非主动登出导致登录态丢失（过期 / 被别处签退），顶部提示「重新登录」 */
+  sessionExpired: boolean;
+  clearExpired: () => void;
   loginOpen: boolean;
   openLogin: () => void;
   closeLogin: () => void;
@@ -43,6 +47,14 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/** 从登录态里的联系方式猜登录方式。微信登录的 uid 形如 `wx:`。 */
+function guessLoginMethod(session: SessionLike): LoginMethod {
+  if (session.user.id?.startsWith('wx:')) return 'wechat';
+  if (session.user.phone) return 'phone';
+  if (session.user.email) return 'email';
+  return 'workbuddy';
+}
 
 function cleanCallbackUrl() {
   const url = new URL(window.location.href);
@@ -56,13 +68,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loginOpen, setLoginOpen] = useState(false);
   const [blockedMessage, setBlockedMessage] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
 
-  const applySession = useCallback(async (nextSession: SessionLike | null) => {
+  // 区分「用户自己点了退出」与「登录态自己没了」：只有后者才弹重新登录提示
+  const manualSignOut = useRef(false);
+  const wasSignedIn = useRef(false);
+
+  /** 返回 true 表示这次确实建立了一个可用登录态（用于决定要不要记一次登录） */
+  const applySession = useCallback(async (nextSession: SessionLike | null): Promise<boolean> => {
     setSession(nextSession);
+    wasSignedIn.current = Boolean(nextSession);
     if (!nextSession) {
       setProfile(null);
       setLoading(false);
-      return;
+      return false;
     }
     const ensured = await ensureProfile(nextSession);
     const resolved = ensured ?? (await loadMyProfile(nextSession.user.id));
@@ -79,13 +98,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
       setLoading(false);
       setBlockedMessage('这个账号已被停用，无法继续使用。如需恢复，请联系站点负责人。');
-      return;
+      return false;
     }
 
     setBlockedMessage('');
     setProfile(resolved);
     setLoading(false);
+    return true;
   }, []);
+
+  /**
+   * 登录成功后的收尾：先落档案，再记一条登录痕迹。
+   * 被停用的账号 applySession 会返回 false，那种情况不记「登录成功」。
+   */
+  const commitLogin = useCallback(async (nextSession: SessionLike) => {
+    const ok = await applySession(nextSession);
+    if (ok) await recordLogin(guessLoginMethod(nextSession));
+  }, [applySession]);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,7 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               console.error('WorkBuddy 登录回调失败:', result.error);
             } else if (result.data) {
               cleanCallbackUrl();
-              if (!cancelled) await applySession(result.data as SessionLike);
+              if (!cancelled) await commitLogin(result.data as SessionLike);
               return;
             }
           } catch (error) {
@@ -138,10 +167,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (event === 'SIGNED_OUT') {
+        // 不是自己点的退出（换票失败、别处签退、被停用）才提示重新登录
+        const passive = !manualSignOut.current;
+        const was = wasSignedIn.current;
+        manualSignOut.current = false;
+        wasSignedIn.current = false;
         setSession(null);
         setProfile(null);
         setLoading(false);
-      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        if (passive && was) setSessionExpired(true);
+      } else if (event === 'SIGNED_IN') {
+        const next = nextSession as SessionLike | null;
+        if (next) void commitLogin(next);
+      } else if (event === 'USER_UPDATED') {
         void applySession((nextSession as SessionLike | null) ?? null);
       }
     });
@@ -158,12 +196,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applySession]);
 
   const signOut = useCallback(async () => {
+    // 自己点的退出不该弹「登录已失效」
+    manualSignOut.current = true;
+    setSessionExpired(false);
     try {
       await cloud.auth.signOut();
     } finally {
+      wasSignedIn.current = false;
       setSession(null);
       setProfile(null);
     }
+  }, []);
+
+  /**
+   * 兜底：切回标签页时探一次登录态。
+   * 手机上把页面挂后台几小时、token 静默过期是最常见的场景，
+   * 光靠 SIGNED_OUT 事件有时等不到，用户会以为还登录着，一操作就报错。
+   */
+  useEffect(() => {
+    async function checkOnVisible() {
+      if (document.visibilityState !== 'visible' || !wasSignedIn.current) return;
+      try {
+        const { data } = await cloud.auth.getSession();
+        if (!data) {
+          wasSignedIn.current = false;
+          setSession(null);
+          setProfile(null);
+          setSessionExpired(true);
+        }
+      } catch {
+        // 断网时不误判，等下次
+      }
+    }
+    document.addEventListener('visibilitychange', checkOnVisible);
+    return () => document.removeEventListener('visibilitychange', checkOnVisible);
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -175,29 +241,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAdmin: profile?.role === 'admin' && profile.status === 'active',
       blockedMessage,
       clearBlocked: () => setBlockedMessage(''),
+      sessionExpired,
+      clearExpired: () => setSessionExpired(false),
       loginOpen,
       openLogin: () => setLoginOpen(true),
       closeLogin: () => setLoginOpen(false),
       refreshProfile,
       signOut,
     }),
-    [session, profile, loading, blockedMessage, loginOpen, refreshProfile, signOut]
+    [session, profile, loading, blockedMessage, sessionExpired, loginOpen, refreshProfile, signOut]
   );
 
   return (
     <AuthContext.Provider value={value}>
-      {blockedMessage && (
+      {blockedMessage ? (
         <div className="auth-blocked" role="alert">
           <span>{blockedMessage}</span>
           <button type="button" onClick={() => setBlockedMessage('')}>知道了</button>
         </div>
-      )}
+      ) : sessionExpired ? (
+        <div className="auth-blocked is-expired" role="alert">
+          <span>登录状态已失效，重新登录即可继续——当前页面不会丢。</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSessionExpired(false);
+              setLoginOpen(true);
+            }}
+          >
+            重新登录
+          </button>
+          <button type="button" onClick={() => setSessionExpired(false)}>稍后</button>
+        </div>
+      ) : null}
       {children}
       <LoginPanel
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         onSignedIn={async (next) => {
-          await applySession(next as SessionLike);
+          setSessionExpired(false);
+          await commitLogin(next as SessionLike);
           setLoginOpen(false);
         }}
       />

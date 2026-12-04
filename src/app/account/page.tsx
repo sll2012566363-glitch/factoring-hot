@@ -5,7 +5,15 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Clock3, Download, Heart, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { deleteMyAccount, fetchMyLikes, fetchMyViews, updateMyProfile } from '@/lib/account';
+import {
+  deleteMyAccount,
+  fetchMyLikes,
+  fetchMyLoginHistory,
+  fetchMyViews,
+  LOGIN_METHOD_LABELS,
+  updateMyProfile,
+  type LoginHistoryRow,
+} from '@/lib/account';
 import { buildAccountExport, exportFileName } from '@/lib/account-export';
 import type { ArticleLikeRow, ArticleViewRow } from '@/lib/cloud';
 
@@ -32,6 +40,7 @@ export default function AccountPage() {
   const [views, setViews] = useState<ArticleViewRow[]>([]);
   const [exporting, setExporting] = useState(false);
   const [dataMessage, setDataMessage] = useState('');
+  const [logins, setLogins] = useState<LoginHistoryRow[]>([]);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
 
@@ -45,6 +54,7 @@ export default function AccountPage() {
     if (!session) return;
     void fetchMyLikes(session.user.id, 30).then(setLikes);
     void fetchMyViews(session.user.id, 40).then(setViews);
+    void fetchMyLoginHistory(6).then(setLogins);
   }, [session]);
 
   async function saveProfile() {
@@ -164,11 +174,57 @@ export default function AccountPage() {
                 <span>机构</span>
                 <input value={org} onChange={(event) => setOrg(event.target.value)} placeholder="选填，如：中移（上海）商业保理有限公司" />
               </label>
-              <p className="account-hint">登录方式：{profile?.phone ? '手机号' : profile?.email ? '邮箱' : 'WorkBuddy'}</p>
               <button type="button" className="auth-submit" onClick={saveProfile} disabled={saving}>
                 {saving ? '保存中…' : '保存资料'}
               </button>
               {message && <p className="auth-info">{message}</p>}
+            </section>
+          )}
+
+          {tab === 'profile' && (
+            <section className="account-security">
+              <h3>登录与安全</h3>
+              <dl className="account-kv">
+                <div>
+                  <dt>账号标识</dt>
+                  <dd>{profile?.phone || profile?.email || session.user.email || '微信 / WorkBuddy 账号'}</dd>
+                </div>
+                <div>
+                  <dt>上次登录</dt>
+                  <dd>
+                    {profile?.last_login_at
+                      ? `${formatTime(profile.last_login_at)} · ${LOGIN_METHOD_LABELS[profile.last_login_method || 'unknown'] || '未知方式'}`
+                      : '本次是第一次登录'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>首次使用</dt>
+                  <dd>{profile?.created_at ? formatTime(profile.created_at) : '—'}</dd>
+                </div>
+              </dl>
+
+              {logins.length > 0 && (
+                <ul className="account-login-history">
+                  {logins.map((item, index) => (
+                    <li key={`${item.created_at}-${index}`}>
+                      <span>{formatTime(item.created_at)}</span>
+                      <span>
+                        {item.action === 'login_blocked'
+                          ? '登录被拒（账号已停用）'
+                          : item.action === 'signup'
+                            ? '注册并首次登录'
+                            : LOGIN_METHOD_LABELS[item.method || 'unknown'] || '登录'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <p className="account-security-note">
+                这是本站记录的登录痕迹（只对你自己可见）。换绑手机号或邮箱需要在登录服务商那边完成，
+                本站不支持在此更换——本站也不保存密码。如果怀疑账号被盗用，请先退出登录，
+                再联系站点负责人停用该账号。
+              </p>
             </section>
           )}
 
