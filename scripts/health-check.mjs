@@ -30,7 +30,7 @@
  * 退出码：0 = 无 P0/P1；1 = 存在 P0 或 P1（可直接用于定时任务的告警判断）
  */
 
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -352,18 +352,41 @@ function checkGitState() {
       add('P2', '部署', `本地有 ${dirty.length} 个文件未提交`, dirty.slice(0, 8).join('\n') + '\n未提交 = 线上一定没有这些改动。');
     }
 
-    // 注意：不能用 rev-list 数"领先几个提交"。本仓库有相当一部分改动是走
-    // scripts/push-via-api.sh 推的，远程会重写 SHA，于是本地恒"领先 N 个提交"
-    // 却内容完全一致——按提交数判断会天天误报。只比内容（tree）。
-    const treeDiff = git(['diff', '--name-only', 'origin/main', 'HEAD']);
-    if (treeDiff) {
-      const files = treeDiff.split('\n').filter(Boolean);
-      add('P1', '部署', `本地与 GitHub 内容不一致（${files.length} 个文件）`,
-        files.slice(0, 10).join('\n') + '\n线上与 Actions 跑的都是远程那份，这些改动还没生效。');
+    // 判断"有没有推上去"，只比内容（tree），不比提交。
+    // 本仓库的改动多数走 scripts/push-via-api.sh 推，远程会重写 SHA，
+    // 于是本地恒"领先 N 个提交"而内容完全一致——按提交数判断会天天误报。
+    // 也不能依赖本地 origin/main：那个引用经常是几小时前的旧快照。
+    const localTree = git(['rev-parse', 'HEAD^{tree}']);
+    let remoteTree = null;
+    try {
+      const remote = git(['config', '--get', 'remote.origin.url'])
+        .replace(/^https:\/\/github\.com\//, '')
+        .replace(/\.git$/, '');
+      const headSha = execFileSync('gh', ['api', `repos/${remote}/git/ref/heads/main`, '--jq', '.object.sha'], { encoding: 'utf8' }).trim();
+      remoteTree = execFileSync('gh', ['api', `repos/${remote}/git/commits/${headSha}`, '--jq', '.tree.sha'], { encoding: 'utf8' }).trim();
+    } catch {
+      // gh 不可用时退回本地引用（可能不新，只作参考）
+      try {
+        remoteTree = git(['rev-parse', 'origin/main^{tree}']);
+      } catch { /* 连本地引用都没有，跳过这项 */ }
+    }
+
+    if (!remoteTree) {
+      skipped.push('Git 同步状态：拿不到远程 tree（gh 与本地 origin/main 都不可用）');
+      return;
+    }
+    if (remoteTree !== localTree) {
+      let files = [];
+      try {
+        files = git(['diff', '--name-only', 'origin/main', 'HEAD']).split('\n').filter(Boolean);
+      } catch { /* 本地引用落后时列不全，忽略 */ }
+      add('P1', '部署', '本地与 GitHub 最新内容不一致',
+        (files.length ? files.slice(0, 10).join('\n') : '（远程引用不在本地，列不出文件清单）') +
+        '\nGitHub 上那份才是 Actions 在跑的；线上要生效还得重新发布。');
     } else if (!dirty.length) {
-      add('info', '部署', '工作区干净，内容与远程一致', '');
+      add('info', '部署', '工作区干净，内容与 GitHub 最新一致', '');
     } else {
-      add('info', '部署', '已提交部分与远程内容一致', '（仅工作区有未提交文件）');
+      add('info', '部署', '已提交部分与 GitHub 最新一致', '（仅工作区有未提交文件）');
     }
   } catch (e) {
     skipped.push(`Git 状态：${e.message.split('\n')[0]}`);
@@ -528,7 +551,11 @@ async function main() {
 
     const text = lines.join('\n');
     console.log(text);
-    if (outPath) writeFileSync(outPath, text + '\n');
+    if (outPath) {
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, text + '\n');
+      console.error(`\n（报告已另存：${outPath}）`);
+    }
   }
 
   process.exit(p0.length || p1.length ? 1 : 0);
