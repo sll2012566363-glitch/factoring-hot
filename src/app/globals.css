@@ -108,7 +108,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 }
 .skel-line{
   display:block;
-  background:linear-gradient(90deg,var(--bg-2) 0%,#fff 45%,var(--bg-2) 90%);
+  /* 用 --line 那一档的灰做底：--bg-2 几乎等于白，骨架会淡到看不见，
+     看起来就像页面空着，比「加载中…」更糟。 */
+  background:linear-gradient(90deg,#e3e8ef 0%,#f3f6fa 46%,#e3e8ef 90%);
   background-size:220% 100%;
   animation:skelSweep 1.5s ease-in-out infinite;
 }
@@ -117,7 +119,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   100%{background-position:-30% 0}
 }
 @media (prefers-reduced-motion:reduce){
-  .skel-line{animation:none;background:var(--bg-2)}
+  .skel-line{animation:none;background:#e8ecf2}
 }
 
 .skel-intro{padding:0 0 24px;margin-bottom:26px;border-bottom:2px solid var(--navy)}
@@ -137,7 +139,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   display:grid;grid-template-columns:56px minmax(0,1fr);gap:16px;
   padding:20px 0;border-bottom:1px solid var(--line);
 }
-.skel-thumb{width:56px;height:14px;background:var(--bg-2);margin-top:3px}
+.skel-thumb{width:56px;height:14px;background:#e3e8ef;margin-top:3px}
 .skel-row-main{min-width:0}
 .skel-h{height:19px;margin-bottom:11px}
 .skel-p{height:11px;margin-bottom:8px}
