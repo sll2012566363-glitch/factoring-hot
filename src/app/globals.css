@@ -97,6 +97,60 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 }
 .app-shell-content-wide{grid-template-columns:minmax(0,1fr) 288px}
 .app-main{min-width:0}
+
+/* ── 加载骨架 ─────────────────────────────────────────
+   跳转时的过渡，语法必须与正文一致：藏青实线、灰块、直角、无阴影。
+   宽度和行高按正文的实际尺寸定，加载完成后不跳动。 */
+.skel{padding-bottom:24px}
+.skel-sr{
+  position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;
+}
+.skel-line{
+  display:block;
+  background:linear-gradient(90deg,var(--bg-2) 0%,#fff 45%,var(--bg-2) 90%);
+  background-size:220% 100%;
+  animation:skelSweep 1.5s ease-in-out infinite;
+}
+@keyframes skelSweep{
+  0%{background-position:130% 0}
+  100%{background-position:-30% 0}
+}
+@media (prefers-reduced-motion:reduce){
+  .skel-line{animation:none;background:var(--bg-2)}
+}
+
+.skel-intro{padding:0 0 24px;margin-bottom:26px;border-bottom:2px solid var(--navy)}
+.skel-eyebrow{width:150px;height:10px;margin-bottom:14px}
+.skel-title{width:min(320px,62%);height:30px;margin-bottom:14px}
+.skel-title.is-tall{height:38px;width:min(520px,92%)}
+.skel-desc{width:min(640px,100%);height:12px;margin-bottom:9px}
+.skel-desc.is-short{width:min(420px,68%);margin-bottom:0}
+
+/* 与正文报头同一条线的观感 */
+.skel-masthead{
+  height:12px;margin:0 0 22px;border-top:2px solid var(--line);border-bottom:1px solid var(--line);
+}
+
+.skel-rows{display:block}
+.skel-row{
+  display:grid;grid-template-columns:56px minmax(0,1fr);gap:16px;
+  padding:20px 0;border-bottom:1px solid var(--line);
+}
+.skel-thumb{width:56px;height:14px;background:var(--bg-2);margin-top:3px}
+.skel-row-main{min-width:0}
+.skel-h{height:19px;margin-bottom:11px}
+.skel-p{height:11px;margin-bottom:8px}
+.skel-p.is-short{width:min(340px,55%);margin-bottom:0}
+
+.skel-body{padding-top:6px}
+.skel-p.is-body{height:13px;margin-bottom:14px}
+
+@media (max-width:640px){
+  .skel-row{grid-template-columns:1fr;gap:10px}
+  .skel-thumb{display:none}
+  .skel-title{width:80%}
+}
 .app-rail{
   padding-top:4px;
   /* 左栏信息流很长，右栏滚动时吸附，避免大片留白 */

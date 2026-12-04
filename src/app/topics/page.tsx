@@ -2,7 +2,6 @@ import { createClient } from '@supabase/supabase-js';
 import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import { formatDateDaySafe } from '@/lib/date-utils';
-import { hasFullContent } from '@/lib/content-quality';
 import { cleanDisplayTitle } from '@/lib/display-title';
 import { toTierScore } from '@/lib/score-tier';
 import { groupByIssue, type IssueGroup } from '@/lib/topic-issue';
@@ -45,15 +44,11 @@ interface RelatedArticle {
   title: string;
   source_name: string;
   score: number | null;
-  content: string | null;
-  content_html: string | null;
 }
 
 interface PrimaryArticle {
   id: string;
   pub_date: string;
-  content: string | null;
-  content_html: string | null;
 }
 
 interface TopicEntry {
@@ -84,7 +79,10 @@ function dedupeByPrimary(clusters: ClusterRecord[]): ClusterRecord[] {
   return [...best.values()];
 }
 
-export const dynamic = 'force-dynamic';
+// 聚类任务是每天重算一次，页面本可以缓存。此前挂 force-dynamic 意味着
+// 每一次点击都回源查库，慢的时候网关会先甩一个空白过场页——这正是「点主题追踪
+// 就白屏」的来源。300 秒缓存对日更数据足够新鲜，又让连续点击直接命中。
+export const revalidate = 300;
 
 export default async function TopicsPage() {
   // Cluster jobs run daily, so cluster_date is not the article date. Verify the
@@ -108,14 +106,18 @@ export default async function TopicsPage() {
   const entries: TopicEntry[] = [];
 
   if (clusters.length > 0) {
+    // 只取 id 与日期：判断「正文是否可用」交给 content_quality 在库里完成。
+    // 早先这里 select 了 content + content_html，等于把几十万字的正文全拉回来
+    // 只为测个长度，是这个页面慢到 2 秒以上的主因之一。
     const { data: primaryRows, error: primaryError } = await supabase
       .from('articles')
-      .select('id, pub_date, content, content_html, excerpt')
+      .select('id, pub_date')
       .in('id', clusters.map(cluster => cluster.primary_article_id))
       .gte('pub_date', cutoff)
       .eq('pre_filtered', true)
       .eq('status', 'selected')
-      .eq('is_selected', true);
+      .eq('is_selected', true)
+      .eq('content_quality', 'full');
 
     if (primaryError) {
       console.error('[topics] 主报道查询失败：', primaryError.message);
@@ -123,8 +125,7 @@ export default async function TopicsPage() {
 
     // 只有正文可用的终审文章才作为议题主报道，避免指向空壳详情页。
     (primaryRows as PrimaryArticle[] | null)
-      ?.filter(hasFullContent)
-      .forEach(article => primaryDates.set(article.id, article.pub_date));
+      ?.forEach(article => primaryDates.set(article.id, article.pub_date));
   }
 
   const liveClusters = clusters.filter(cluster =>
@@ -134,23 +135,32 @@ export default async function TopicsPage() {
   // ── 第一层：多信源热点（同一事件被 2 家以上媒体报道）───────────────
   const hotClusters = liveClusters.filter(cluster => cluster.source_count >= 2);
 
+  // 每个热点事件原先各发一次查询（N 个事件 = N 次往返，每次还带正文列），
+  // 事件一多光排队就够慢的。改成一次批量取回，再在内存里按事件分配。
   const relatedByCluster = new Map<string, RelatedArticle[]>();
-  await Promise.all(
-    hotClusters.map(async cluster => {
-      if (!cluster.related_article_ids || cluster.related_article_ids.length === 0) {
-        relatedByCluster.set(cluster.id, []);
-        return;
-      }
-      const { data: rows } = await supabase
-        .from('articles')
-        .select('id, title, source_name, score, content, content_html')
-        .in('id', cluster.related_article_ids.slice(0, 10));
-      const related = ((rows as RelatedArticle[] | null) || [])
-        .filter(hasFullContent)
+  const wantedIds = [...new Set(
+    hotClusters.flatMap(cluster => (cluster.related_article_ids || []).slice(0, 10))
+  )];
+  if (wantedIds.length === 0) {
+    hotClusters.forEach(cluster => relatedByCluster.set(cluster.id, []));
+  } else {
+    const { data: relatedRows } = await supabase
+      .from('articles')
+      .select('id, title, source_name, score')
+      .in('id', wantedIds)
+      .eq('content_quality', 'full');
+    const byId = new Map(
+      ((relatedRows as RelatedArticle[] | null) || []).map(row => [row.id, row])
+    );
+    hotClusters.forEach(cluster => {
+      const related = (cluster.related_article_ids || [])
+        .slice(0, 10)
+        .map(id => byId.get(id))
+        .filter((row): row is RelatedArticle => Boolean(row))
         .sort((a, b) => (b.score || 0) - (a.score || 0));
       relatedByCluster.set(cluster.id, related);
-    })
-  );
+    });
+  }
 
   const hotTopics = hotClusters
     .sort(
