@@ -425,6 +425,24 @@ async function checkSitePages() {
 }
 
 /**
+ * 站点是否被「分享码」保护：不带 sharecode 访问首页会被托管网关直接 403。
+ * 这道门不开，robots / sitemap 对外部爬虫一律无效——所以要先分清楚
+ * 「SEO 代码坏了」和「站点根本没对公众开放」，否则每天都会误报 P0。
+ */
+let privateMode = null;
+async function detectPrivateMode() {
+  if (privateMode !== null) return privateMode;
+  try {
+    const res = await fetch(`${SITE_URL}/`, { redirect: 'follow', signal: AbortSignal.timeout(25000) });
+    // 403 只可能来自托管层（应用本身不带码访问是正常的公开页面）
+    privateMode = res.status === 403;
+  } catch {
+    privateMode = false;
+  }
+  return privateMode;
+}
+
+/**
  * SEO 入口是否真的对外可用：robots / sitemap / 分享卡 / 文章页 canonical。
  * 这几个文件平时没人点，坏了也不会有人报——但搜索引擎抓不到就等于站点从索引里消失。
  */
@@ -432,6 +450,7 @@ async function checkSeoSurface() {
   checkCount++;
   const problems = [];
   const notes = [];
+  const gated = await detectPrivateMode();
   const get = async (path) => {
     const res = await fetch(urlWithShare(path), { redirect: 'follow', signal: AbortSignal.timeout(30000) });
     return { res, body: await res.text() };
@@ -494,6 +513,12 @@ async function checkSeoSurface() {
 
   if (problems.length) {
     add('P0', 'SEO', `${problems.length} 项收录入口有问题`, problems.join('\n'));
+  } else if (gated) {
+    add('P2', 'SEO', '站点仍受分享码保护，收录入口对站外爬虫无效',
+      '  · 不带 sharecode 访问首页返回 403，是托管网关拦的，不是应用代码问题。\n' +
+      `  · robots / sitemap / 分享卡带码访问均正常（${notes.join('、')}），代码侧没有毛病；\n` +
+      '    但只要这道门还在，搜索引擎和社交平台拿到的都是 403，sitemap 不会被发现。\n' +
+      '  · 想让收录真正生效：在「设置—数据管理—应用」里把该应用改为公开访问（不再依赖分享码）。');
   } else {
     add('info', 'SEO', `robots / sitemap / 分享卡 / canonical 均正常（${notes.join('、')}）`, '');
   }
