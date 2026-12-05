@@ -38,6 +38,9 @@ UPLOADED=0
 DELETED=0
 
 # 本地文件：只处理内容与远程不同的
+# 注意必须带 --others --exclude-standard：原来只跑 `git ls-files`（仅列已跟踪文件），
+# 新建但未 `git add` 的文件不会进提交——2026-12-05 双语功能上线时 i18n.ts / translate.ts
+# 及两个测试文件就是这样被静默漏掉，远程一构建就 import 不到。
 while IFS= read -r f; do
   [ -f "$f" ] || continue
   LOCAL_SHA=$(git hash-object "$f")
@@ -55,7 +58,7 @@ PY
   ENTRIES+=("{\"path\":\"$f\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"$SHA\"}")
   UPLOADED=$((UPLOADED+1))
   echo "  ↑ $f"
-done < <(git ls-files)
+done < <(git ls-files --cached --others --exclude-standard)
 
 # 远程有、本地没有的文件 → 删除（tree 里 sha 置 null）
 while IFS=$'\t' read -r p _sha; do
