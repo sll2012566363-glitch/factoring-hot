@@ -207,6 +207,14 @@ export const FACTORING_SOURCE_WHITELIST = new Set([
   'kwm-insights', 'zhonglun-research', 'deheheng',
   // 天津是商业保理注册重镇，市金融局公告以保理批复/监管评级为主
   'tianjin-fa',
+  // —— 2026-12-05 扩容：四个外文源 ——
+  // 它们的内容天然是保理/贸易金融本体（FCI 是全球保理业唯一国际组织），
+  // 但英文标题不一定带 factoring / supply chain finance 这些词——
+  // 例如 FCI 的「From Credit Cover to Allocation of Loss」讲的是信用保险与
+  // 损失分摊，属行业分析却被关键词闸门判成「缺核心主题词」直接丢掉。
+  // 进白名单后：命中核心词的直接过；不命中的降级为「无 reason 的 skipped」，
+  // 由抓取脚本当候选保留、交给 LLM 预筛终审，不再一刀切。
+  'fci-intl', 'gtr-intl', 'txf-intl', 'icc-intl',
 ]);
 
 function stripHtml(html: string): string {

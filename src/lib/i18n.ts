@@ -41,13 +41,18 @@ export function needsTranslation(text: string | null | undefined): boolean {
   return ratio < 0.3;
 }
 
-/** 外文信源清单。带 `intl` 前缀的源，抓到的文章默认走翻译。 */
+/**
+ * 外文信源清单。带 `intl` 后缀的源，抓到的文章默认走翻译。
+ *
+ * 只列实际在采的源。BAFT 官网 2026-12-05 起对服务器请求稳定返回 403（Cloudflare），
+ * 抓不到列表就不该留在这里——清单一旦与 config/sources.json 脱节，
+ * 就会出现「标记为外文源却永远没有文章」和「有文章却没走翻译」两种静默错误。
+ */
 export const FOREIGN_SOURCE_IDS = new Set([
   'fci-intl',
   'gtr-intl',
   'txf-intl',
   'icc-intl',
-  'baft-intl',
 ]);
 
 /** 这个源是不是外文源。 */
