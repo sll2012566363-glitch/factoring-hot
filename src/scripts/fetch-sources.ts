@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import Parser from 'rss-parser';
-import { fetch as fetchHtml } from 'undici';
+import { fetch as fetchHtml, Agent, setGlobalDispatcher } from 'undici';
 import * as cheerio from 'cheerio';
 import { classifyArticle } from '../lib/classifier';
 import { editorialExclusionReason, isRelevant } from '../lib/relevance';
@@ -27,10 +27,33 @@ const supabase = createClient(
 
 const parser = new Parser();
 let extendedHealthColumnsAvailable: boolean | null = null;
+
+/**
+ * 全局 HTTP 分派器。
+ *
+ * 为什么必须自己建一个：undici 的默认 Agent 连接池很保守，一轮抓取要打
+ * 100 多个不同域名、每个域名再开分页，默认池子在长时间运行后会退化——
+ * 典型症状是「同一个 URL 单独 curl 200ms 就回来，跑在批量里必超时」。
+ * 2026-12-05 复现：金融时报 / 发改委 / 法治日报三个站在批量探针里连续
+ * UND_ERR_CONNECT_TIMEOUT，单独发一个请求全部 200ms 内返回。
+ *
+ * 显式给足连接数、把各类超时拆开（连接 / 响应头 / 响应体），比默认值可控得多。
+ */
+setGlobalDispatcher(
+  new Agent({
+    connections: 32,
+    keepAliveTimeout: 10_000,
+    keepAliveMaxTimeout: 30_000,
+    connect: { timeout: 12_000 },
+    headersTimeout: 25_000,
+    bodyTimeout: 25_000,
+  })
+);
+
 // 8s 对一半的国内站点够用，但 gov/协会站的首包延迟波动很大：
 // 2026-12-02 实测中国银行业协会同一 URL 在 8s 下必超时、15s 下 229ms 就返回，
 // 说明卡的是 TLS/首包而不是内容量。放宽到 15s，并靠 6 路并发把总时长压住。
-const SOURCE_PAGE_TIMEOUT_MS = 15_000;
+const SOURCE_PAGE_TIMEOUT_MS = 20_000;
 const MAX_AMBIGUOUS_CANDIDATES_PER_SOURCE = 40;
 const MAX_ARTICLES_PER_SOURCE = 50;
 const MAX_HTML_PAGES_PER_SOURCE = 4;
@@ -45,8 +68,8 @@ const SOURCE_FAILURE_HARD_THRESHOLD = 12;
  * 直接记一次失败太浪费——原来的口径里一次瞬断和一次 404 等价，5 次就停。
  * 内容层（选择器失效、4xx）不重试，重试一百次也是同一个结果。
  */
-const FETCH_RETRY_TIMES = 2;
-const FETCH_RETRY_BACKOFF_MS = [1_500, 4_000];
+const FETCH_RETRY_TIMES = 3;
+const FETCH_RETRY_BACKOFF_MS = [1_200, 3_000, 6_000];
 
 /**
  * 把 undici 的 `fetch failed` 还原成有用的错误。
@@ -96,12 +119,56 @@ interface Article {
   weight: number;
 }
 
+/**
+ * 探针：按「真实抓取」的同一套分派跑一次，但不入库、不写健康状态。
+ *
+ * 为什么需要它：后台「信源健康」只看 last_fetch_status，而 last_fetch_status
+ * 很容易失真——一次网络抖动就能让 20 个源同时标红，日志里也看不出到底是
+ * DNS、超时还是选择器失效。要回答「这个源到底还能不能用」，只能真跑一遍。
+ * scripts/probe-sources.ts 就是靠这个函数给 149 个源逐个定性。
+ */
+export async function probeSourceFetch(source: Source): Promise<Article[]> {
+  if (API_FETCHERS[source.id]) return API_FETCHERS[source.id](source);
+  if (source.rss) return fetchRSS(source);
+  return fetchHtmlContent(source);
+}
+
+export type { Source as ProbeSource, Article as ProbeArticle };
+
 function resolveUrl(base: string, href: string): string {
   try {
     return new URL(href, base).href;
   } catch {
     return '';
   }
+}
+
+/**
+ * 限并发地跑一批 promise，结果按输入顺序对齐 Promise.allSettled 的形状。
+ *
+ * 存在的理由：单个信源内部的请求不能一起打出去。政府/协会站的承载能力远低于
+ * 商业站，7 条并发就能让它们不响应，而那些源恰恰是最不能丢的（监管原文）。
+ */
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let cursor = 0;
+  async function worker() {
+    for (;;) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      try {
+        results[index] = { status: 'fulfilled', value: await fn(items[index]) };
+      } catch (error) {
+        results[index] = { status: 'rejected', reason: error };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 function extractDate($: cheerio.CheerioAPI, el: any): Date {
@@ -398,6 +465,9 @@ const API_FETCHERS: Record<string, ApiFetcher> = {
   'shanghai-scfa': fetchShanghaiScfa,
   'nfra': fetchNfra,
   'nfra-policy': fetchNfra,
+  // 2026-12-05：nfra-local 原来指向网站根域，而 nfra.gov.cn 是纯前端渲染，
+  // 静态抓取一条也拿不到。改指「政策解读」栏目（itemId=917），并复用同一个接口。
+  'nfra-local': fetchNfra,
 };
 
 // Minimum title length to consider as a real article
@@ -406,9 +476,19 @@ const MAX_TITLE_LEN = 200;
 // Patterns that indicate non-article links
 const NOISE_PATTERNS = [
   /登录|注册|首页|关于我们|联系我们|版权|隐私|免责|免责声明|网站地图|友情链接|返回顶部|more|更多|关于我们|加入我们|投稿/i,
-  /javascript:void/,
-  /^#$/,
+  /javascript:void/i,
+  /^#$|^javaScript:/,
   /\.(jpg|png|gif|css|js|pdf|zip)$/i,
+  // 2026-12-05：前端模板渲染的站点（大汉 JCMS 等）会在 HTML 里留下没被替换的
+  // {{title}} / {{formatDate pubDate 'MM'}}，这些占位符长度够、路径也像文章，
+  // 会被当成标题入库。宁可少一条，也不让模板串出现在列表里。
+  /\{\{[^}]*\}\}/,
+  // 栏目导航文案。「信息公开报表 / 信息公开年报」这类标题在几个政府站反复出现，
+  // 长度和链接形态都与文章无异，靠长度和路径规则拦不住。
+  /^(信息公开|政府信息公开|信息公开指南|信息公开目录|信息公开年报|信息公开报表|网站工作年度报表|网站年度报表)$/,
+  // mp.weixin.qq.com 首页在未登录状态下只回「找回账号或密码 / 小程序开发文档」，
+  // 公众号源一旦被误启用就会把这些当文章收进来。
+  /找回账号|重置密码|小程序开发文档|扫码登录/,
 ];
 
 function isNoiseLink(title: string, href: string): boolean {
@@ -537,9 +617,18 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
     const firstPage = genericExtract(cheerio.load(html), source, source.url);
     const all = [...firstPage];
 
-    // 常见中文站点分页参数不统一；并行尝试 page/pageNo，重复链接会被去重。
+    // 常见中文站点分页参数不统一；尝试 page/pageNo，重复链接会被去重。
     // 失败或不支持分页的站点仍保留首页结果，不影响整批抓取。
-    const pageUrls = Array.from({ length: MAX_HTML_PAGES_PER_SOURCE - 1 }, (_, index) => index + 2)
+    //
+    // 2026-12-05 改并发策略：原来 6 个分页 URL 一次性全发，单源峰值 7 条连接，
+    // 6 个源并发就是 42 条。政府站多半是老旧的小型 IIS/Nginx，被这么打会直接
+    // 不响应——表现出来就是 UND_ERR_CONNECT_TIMEOUT，而同一个 URL 单独 curl
+    // 200ms 就回来了（实测 ndrc / legaldaily / financialnews 全部如此）。
+    // 现在首页满载时只补一页，且分页最多 2 条并发，单源峰值降到 3 条。
+    const pageUrls = firstPage.length >= 20
+      ? [1]
+      : Array.from({ length: MAX_HTML_PAGES_PER_SOURCE - 1 }, (_, index) => index + 2);
+    const pageRequests = pageUrls
       .flatMap(page => {
         const joiner = source.url.includes('?') ? '&' : '?';
         return [
@@ -547,7 +636,7 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
           `${source.url}${joiner}pageNo=${page}`,
         ];
       });
-    const pageResults = await Promise.allSettled(pageUrls.map(async (url) => {
+    const pageResults = await mapLimit(pageRequests, 2, async (url) => {
       const pageResponse = await fetchHtml(url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
@@ -558,7 +647,7 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
       });
       const pageHtml = await readHtmlResponse(pageResponse as unknown as Response);
       return genericExtract(cheerio.load(pageHtml), source, url);
-    }));
+    });
     for (const result of pageResults) {
       if (result.status === 'fulfilled') all.push(...result.value);
     }
@@ -720,13 +809,21 @@ export async function runFetch() {
   async function fetchWithRetry(source: Source): Promise<Article[]> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await fetchOnce(source);
+        const articles = await fetchOnce(source);
+        // 0 条不等于失败，但也不等于「站上没内容」：被拦的站常常回一个 200 的
+        // 跳转壳或验证页，解析出来就是 0 条，而这在健康表里会被记成 success——
+        // 后台看着全绿，实际一条新稿都没进来。给它一次重试再下结论。
+        if (articles.length === 0 && attempt < 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          continue;
+        }
+        return articles;
       } catch (error) {
         const message = describeFetchError(error);
         const retriable =
           classifyFetchFailure(message) === 'connection' && attempt < FETCH_RETRY_TIMES;
         if (!retriable) throw error;
-        const wait = FETCH_RETRY_BACKOFF_MS[attempt] ?? 4_000;
+        const wait = FETCH_RETRY_BACKOFF_MS[attempt] ?? 6_000;
         console.warn(
           `  ↻ ${source.name} 连接层失败，${wait}ms 后第 ${attempt + 1} 次重试：${message.slice(0, 90)}`
         );

@@ -75,8 +75,8 @@
     },
     {
       "id": "nfra-local",
-      "name": "各地金融监管局",
-      "url": "https://www.nfra.gov.cn",
+      "name": "国家金融监督管理总局·政策解读",
+      "url": "https://www.nfra.gov.cn/cn/view/pages/ItemList.html?itemId=917",
       "type": "government",
       "category": "policy",
       "priority": "T1.5",
@@ -204,7 +204,8 @@
       "weight": 1,
       "rss": null,
       "selector": ".news-list li a",
-      "active": true
+      "active": false,
+      "note": "2026-12-05 停用：列表前端渲染，静态抓取仅得 1 条导航。"
     },
     {
       "id": "chinabond",
@@ -240,7 +241,8 @@
       "weight": 1.1,
       "rss": null,
       "selector": ".LM_list h4 a",
-      "active": true
+      "active": false,
+      "note": "2026-12-05 停用：正文需登录+验证码，静态抓取只得栏目导航；争议解决内容由法信与人工补录。"
     },
     {
       "id": "faxin",
@@ -1002,7 +1004,7 @@
     {
       "id": "kwm-insights",
       "name": "金杜律师事务所·观点",
-      "url": "https://www.kwm.com/content/kwm/cn/zh/insights/latest-thinking.html",
+      "url": "https://www.kwm.com/cn/zh/insights/latest-thinking.html",
       "type": "thinktank",
       "category": "legal",
       "priority": "T1",
@@ -1340,15 +1342,15 @@
     {
       "id": "jiangxi-jrj",
       "name": "江西省委金融办",
-      "url": "http://jxjr.jiangxi.gov.cn/",
+      "url": "http://jxjr.jiangxi.gov.cn/jxsdfjrjdglj/index.html",
       "type": "government",
       "category": "policy",
       "priority": "T1.5",
       "weight": 0.9,
       "rss": null,
       "selector": null,
-      "active": true,
-      "note": "2026-12-02 新增：江西设有租赁保理行业协会，地方监管与协会形成配套。"
+      "active": false,
+      "note": "2026-12-05 停用：栏目页为大汉 JCMS 模板渲染，静态抓取取不到列表；江西动态由 jiangxi.gov.cn 覆盖。"
     },
     {
       "id": "hebei-jrj",
