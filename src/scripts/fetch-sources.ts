@@ -7,6 +7,7 @@ import { editorialExclusionReason, isRelevant } from '../lib/relevance';
 import { sanitizePubDate, nowToMinute } from '../lib/date-utils';
 import { keepProcessAlive } from '../lib/keep-process-alive';
 import { readHtmlResponse } from '../lib/http-text';
+import { MAX_TITLE_LEN, MIN_TITLE_LEN, matchesNoisePattern } from '../lib/link-noise';
 import { isScriptInvoked } from '../lib/script-entry';
 
 import {
@@ -470,32 +471,13 @@ const API_FETCHERS: Record<string, ApiFetcher> = {
   'nfra-local': fetchNfra,
 };
 
-// Minimum title length to consider as a real article
-const MIN_TITLE_LEN = 6;
-const MAX_TITLE_LEN = 200;
-// Patterns that indicate non-article links
-const NOISE_PATTERNS = [
-  /登录|注册|首页|关于我们|联系我们|版权|隐私|免责|免责声明|网站地图|友情链接|返回顶部|more|更多|关于我们|加入我们|投稿/i,
-  /javascript:void/i,
-  /^#$|^javaScript:/,
-  /\.(jpg|png|gif|css|js|pdf|zip)$/i,
-  // 2026-12-05：前端模板渲染的站点（大汉 JCMS 等）会在 HTML 里留下没被替换的
-  // {{title}} / {{formatDate pubDate 'MM'}}，这些占位符长度够、路径也像文章，
-  // 会被当成标题入库。宁可少一条，也不让模板串出现在列表里。
-  /\{\{[^}]*\}\}/,
-  // 栏目导航文案。「信息公开报表 / 信息公开年报」这类标题在几个政府站反复出现，
-  // 长度和链接形态都与文章无异，靠长度和路径规则拦不住。
-  /^(信息公开|政府信息公开|信息公开指南|信息公开目录|信息公开年报|信息公开报表|网站工作年度报表|网站年度报表)$/,
-  // mp.weixin.qq.com 首页在未登录状态下只回「找回账号或密码 / 小程序开发文档」，
-  // 公众号源一旦被误启用就会把这些当文章收进来。
-  /找回账号|重置密码|小程序开发文档|扫码登录/,
-];
-
+// 列表页「非文章链接」的判定规则在 lib/link-noise 里，便于用真实标题样本做单测。
+// 长度阈值也从那里来：抓取和单测必须用同一把尺子，否则改了规则还以为在验证同一件事。
 function isNoiseLink(title: string, href: string): boolean {
   if (!title || title.length < MIN_TITLE_LEN || title.length > MAX_TITLE_LEN) return true;
   if (!href || href === '#') return true;
   if (editorialExclusionReason(title, href)) return true;
-  return NOISE_PATTERNS.some(p => p.test(title) || p.test(href));
+  return matchesNoisePattern(title, href);
 }
 
 // 政务网站（如天津市地方金融管理局）用 onclick="isDownLoad(this,'url')" 打开文章页，
