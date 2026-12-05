@@ -6,6 +6,32 @@
 //   存量清理脚本：    复用本模块逐条扫描现有文章。
 // 该文件不依赖任何数据库客户端，Supabase 版与国内 postgres 版通用。
 
+// ---- 外文（英文）核心词 ----
+// 2026-12-04 接入 FCI / GTR / TXF / ICC / BAFT 五个国际信源时补。
+// 原来的闸门只有中文词表，英文标题一律判「缺核心主题」直接丢——
+// 「IFC inks US$7bn credit insurance deal」这种在旧逻辑里连候选都进不去。
+//
+// 只收行业专有术语，不收 trade / finance / credit 这类泛词，否则噪声会淹没结果。
+// 必须用带词边界的多词短语或专有名词：`fci` 作为子串会命中 "specific"、
+// `ifc` 会命中 "difficult"，裸 includes 一定误伤。
+const EN_CORE_PHRASES = [
+  'factoring', 'reverse factoring', 'supply chain finance', 'receivables finance',
+  'receivables financing', 'receivables purchase', 'invoice finance',
+  'invoice discounting', 'forfaiting', 'trade finance', 'export finance',
+  'import finance', 'working capital', 'asset-based lending', 'payables finance',
+  'dynamic discounting', 'letter of credit', 'bank guarantee', 'promissory note',
+  'trade credit insurance', 'securitisation', 'securitization',
+];
+
+const EN_CORE_RE = new RegExp(
+  `\\b(?:${EN_CORE_PHRASES.join('|')}|FCI|ITFA|BAFT)\\b`,
+  'i'
+);
+
+/** 英文标题命中这一条，说明确实在讲业务，而不只是提了个词。 */
+const EN_COMBINATION_RE =
+  /\b(?:factoring|receivables|invoice|forfaiting|payables|supply chain|trade)\b[\s\S]{0,80}\b(?:financ|fund|discount|purchase|liquidity|capital|credit|risk|settlement|digitali[sz])\w*/i;
+
 // ---- 强相关关键词（命中即大概率相关，权重 2）----
 const STRONG_KEYWORDS = [
   '保理', '供应链金融', '商业保理', '银行保理',
@@ -72,12 +98,14 @@ const BROAD_TOPIC_COMBINATIONS = [
 /** 保理、供应链金融、融资租赁的直接词或业务词组合。 */
 export function matchesTopicSignal(text: string): boolean {
   if (CORE_TOPIC_KEYWORDS.some(keyword => text.includes(keyword))) return true;
+  if (EN_CORE_RE.test(text)) return true;
   return TOPIC_COMBINATIONS.some(([left, right]) => new RegExp(left).test(text) && new RegExp(right).test(text));
 }
 
 /** 用于候选池的宽松行业信号；命中后仍必须经模型评分才能进入主资讯。 */
 export function matchesCandidateTopic(text: string): boolean {
   if (matchesTopicSignal(text)) return true;
+  if (EN_COMBINATION_RE.test(text)) return true;
   return BROAD_TOPIC_COMBINATIONS.some(([left, right]) => new RegExp(left).test(text) && new RegExp(right).test(text));
 }
 
@@ -192,6 +220,9 @@ export function keywordScore(text: string): number {
   let score = 0;
   for (const k of STRONG_KEYWORDS) if (text.includes(k)) score += 2;
   for (const k of WEAK_KEYWORDS) if (text.includes(k)) score += 1;
+  // 英文核心词与中文强相关词同权：外文源没有中文强词可命中，
+  // 不补这一条的话它们永远拿不到 2 分，只能靠 LLM 兜底甚至直接出局。
+  if (EN_CORE_RE.test(text)) score += 2;
   return score;
 }
 
@@ -206,7 +237,8 @@ export function keywordScore(text: string): number {
  */
 function coreKeywordBonus(text: string): number {
   if (!text) return 0;
-  return CORE_TOPIC_KEYWORDS.some(keyword => text.includes(keyword)) ? 2 : 0;
+  if (CORE_TOPIC_KEYWORDS.some(keyword => text.includes(keyword))) return 2;
+  return EN_CORE_RE.test(text) ? 2 : 0;
 }
 
 export interface RelevanceResult {

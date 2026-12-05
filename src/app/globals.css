@@ -529,6 +529,26 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .article-body code{background:var(--bg-2)}
 .article-body a{color:var(--navy);text-decoration:underline;text-underline-offset:3px}
 
+/* ── 外文资讯的双语排版 ─────────────────────────────────
+   外文源（FCI / GTR / TXF / ICC）的处理口径：标题译成中文当主标题，原文
+   标题留在这条副行上；正文一段英文一段中文交替，读的时候视线不用来回跳。
+   原文用衬线 + 略淡的墨色，译文用正文字号——一眼能分清哪段是原文、哪段是译文。 */
+.article-original-title{
+  max-width:820px;margin:8px 0 0;
+  font-family:var(--serif);font-size:16px;font-style:italic;
+  color:var(--ink-2);line-height:1.6;
+}
+.article-body p.i18n-pair-original{
+  margin:18px 0 6px;
+  font-family:var(--serif);font-size:14.5px;line-height:1.8;
+  color:var(--muted);
+}
+.article-body p.i18n-pair-translation{
+  margin:0 0 18px;padding-left:14px;
+  border-left:2px solid var(--gold);
+  color:var(--ink);font-size:15.5px;line-height:1.95;
+}
+
 /* ── 文章页脚与相关阅读 ─────────────────────────────────
    这一行有来源/入库两行文字 + 五个按钮 + 一句操作提示。
    原先用 justify-between 且不允许换行，宽度一不够就把按钮压成竖排

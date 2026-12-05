@@ -12,6 +12,7 @@ import ViewTracker from '@/components/article/ViewTracker';
 import ArticleActions from '@/components/article/ArticleActions';
 import { TIER_LABELS, tierName, toTierScore } from '@/lib/score-tier';
 import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
+import { isForeignSource, needsTranslation, splitOriginalTitle } from '@/lib/i18n';
 import { fetchRelatedArticles } from '@/lib/related-articles';
 import { DEFAULT_ORIGIN } from '@/lib/agent-config';
 
@@ -105,23 +106,35 @@ export default async function ArticleDetailPage({ params }: PageProps) {
   const needsFetch = !contentHtml && (!content || content.length < 50
     || (content.length < 3000 && !/[。！？）》"']\s*$/.test(content.trim())));
 
+  const foreignArticle = isForeignSource((article as any).source_id);
+
   if (needsFetch) {
     const live = await fetchArticleContent(article.link);
     if (live) {
       contentHtml = live.html;
       content = live.text;
       if (!coverImage && live.coverImage) coverImage = live.coverImage;
-      // Persist for next visit
-      const storedText = live.text.substring(0, 5000);
-      const updatePayload: Record<string, any> = {
-        content: storedText,
-        content_html: live.html,
-        ...contentQualityFields({ content: storedText, content_html: live.html }),
-      };
-      if (coverImage) updatePayload.cover_image = coverImage;
-      await supabase.from('articles').update(updatePayload).eq('id', article.id);
+      // 外文源不落库：这里存下去的是未翻译的英文原文，一旦写进 content，
+      // enrich 就再也不会把它捡回来翻（它只处理 content 为空的文章）。
+      // 宁可每次访问多抓一次，也不能把一篇 FCI 稿件永久钉死在英文状态。
+      if (!foreignArticle) {
+        const storedText = live.text.substring(0, 5000);
+        const updatePayload: Record<string, any> = {
+          content: storedText,
+          content_html: live.html,
+          ...contentQualityFields({ content: storedText, content_html: live.html }),
+        };
+        if (coverImage) updatePayload.cover_image = coverImage;
+        await supabase.from('articles').update(updatePayload).eq('id', article.id);
+      }
     }
   }
+
+  // 双语正文里第一段是「原文标题」标记块，取出来放到 h1 下面当副行，正文里去掉。
+  // 已落库的双语稿走这条路；尚未 enrich 的外文稿退化为拿原标题兜着。
+  const { originalTitle: storedOriginalTitle, body: contentBody } = splitOriginalTitle(contentHtml);
+  const EnglishTitle = storedOriginalTitle
+    || (foreignArticle && needsTranslation(article.title) ? article.title : null);
   const contentQuality = assessContentQuality({ content, content_html: contentHtml });
   const isFullContent = contentQuality.tier === 'full';
 
@@ -190,6 +203,9 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           )}
         </div>
         <h1 className="article-title">{cleanDisplayTitle(article.title)}</h1>
+        {EnglishTitle && (
+          <p className="article-original-title" lang="en">{EnglishTitle}</p>
+        )}
 
         {/* AI Selection Reason */}
         {article.ai_reason && article.scoring_method !== 'rule' && (
@@ -212,7 +228,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
           <div className="article-content">
             <article
               className="article-body"
-              dangerouslySetInnerHTML={{ __html: contentHtml }}
+              dangerouslySetInnerHTML={{ __html: contentBody }}
             />
           </div>
         ) : isFullContent && content && content.length > 20 ? (

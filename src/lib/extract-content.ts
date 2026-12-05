@@ -11,8 +11,18 @@ export const CONTENT_SELECTORS = [
   // Specific article containers must precede broad `.content` shells.
   '#js_content', // 微信公众号正文
   '#endText', '.newsText', '.detailContent', '.articleWrap', '.entity_content',
+  // Drupal Layout Builder 的正文块（FCI 等国际协会站）：类名形如
+  // block-field-blocknode<content-type>body，容器里只有正文，比外层 .content / main
+  // 干净得多——外层裹着整站导航，剪枝后剩下的往往是菜单而不是文章。
+  '[class*="block-field-blocknode"][class*="body"]',
+  // TXF 等 Bootstrap 站点：正文在 .article-body，外层 .row 里混着栏目介绍。
+  '.article-body',
+  // WordPress 正文容器（GTR 等）。必须排在裸 `article` 前面：WordPress 的
+  // `<article>` 里还裹着分享条、相关阅读、作者卡，剪枝一过就只剩空壳，
+  // 而选择器是「命中即停」，排前面的错了后面的正确容器就没机会。
+  '.entry-content', '.post_content',
   'article', '.article-content', '#content',
-  '.post-body', '.entry-content', '.TRS_Editor', '.text',
+  '.post-body', '.TRS_Editor', '.text',
   '.detail-content', '.news-content', '.content',
 ];
 

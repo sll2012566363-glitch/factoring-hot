@@ -1843,6 +1843,58 @@
       "selector": null,
       "active": true,
       "note": "2026-12-04 新增：跨境贸易与对外投资口径，补齐跨境供应链金融的信息面"
+    },
+    {
+      "id": "fci-intl",
+      "name": "国际保理商联合会（FCI）",
+      "url": "https://fci.nl/en/news",
+      "type": "association",
+      "category": "market",
+      "priority": "T1",
+      "weight": 1.2,
+      "rss": null,
+      "selector": "a[href*=\"/en/news/\"]",
+      "active": true,
+      "note": "2026-12-05 新增外文源：FCI 是全球保理业唯一的国际组织，其新闻与年度《世界保理年鉴》是判断各国保理规模/监管口径的第一手来源。列表页同一篇文章有「标题链接 + Read more about 链接」两个入口，靠 URL 去重。"
+    },
+    {
+      "id": "gtr-intl",
+      "name": "全球贸易评论（GTR）",
+      "url": "https://www.gtreview.com/news/",
+      "type": "media",
+      "category": "market",
+      "priority": "T1",
+      "weight": 1.2,
+      "rss": null,
+      "selector": ".post-content a[href*=\"/news/\"]",
+      "active": true,
+      "note": "2026-12-05 新增外文源：GTR 是贸易金融领域一线媒体，报道信用保险、贸易融资与跨境结算。列表页图片链接文本为空，故用 .post-content 限定到带标题的那一组。"
+    },
+    {
+      "id": "txf-intl",
+      "name": "TXF 贸易金融",
+      "url": "https://www.txfnews.com/",
+      "type": "media",
+      "category": "market",
+      "priority": "T1.5",
+      "weight": 1.1,
+      "rss": null,
+      "selector": ".desc a[href*=\"/articles/\"]",
+      "active": true,
+      "note": "2026-12-05 新增外文源：TXF 专注出口信贷、ECA 与贸易融资，其 ITFA 年会/二级市场报道常是国内跨境保理的参照。首页只挂最新数篇（/news 列表页为 JS 渲染抓不到），故以首页为准。"
+    },
+    {
+      "id": "icc-intl",
+      "name": "国际商会（ICC）",
+      "url": "https://iccwbo.org/",
+      "type": "association",
+      "category": "legal",
+      "priority": "T1",
+      "weight": 1.2,
+      "rss": "https://iccwbo.org/feed/",
+      "selector": null,
+      "active": true,
+      "note": "2026-12-05 新增外文源：ICC 制定 URF（福费廷统一规则）、URDG 等贸易金融基础规则，并发布数字贸易与电子单证标准。用官方 RSS 取，稳于列表页选择器。"
     }
   ]
 }

@@ -52,6 +52,29 @@ const REGIONAL_PREFIXES = [
   '各省', '各地', '多地', '地方',
 ];
 
+// —— 外文（英文）栏目词 ——
+// 2026-12-04 接入国际信源时补。原来的分类器只认中文关键词，
+// 英文文章会全部落到最后一个 return（一般资讯 → 监管栏目），
+// 等于「前沿争议解决」和「前沿解读」这两个栏目永远收不到国际内容。
+const EN_FRONTIER_KEYWORDS = [
+  'insight', 'analysis', 'outlook', 'deep dive', 'perspective', 'commentary',
+  'research', 'white paper', 'forecast', 'trend', 'what does it mean',
+];
+const EN_INDUSTRY_MODEL_KEYWORDS = [
+  'launch', 'launches', 'pilot', 'partnership', 'partners', 'rolls out',
+  'rolls-out', 'new platform', 'digitali', 'innovation', 'first-of-its-kind',
+  'expands', 'signs', 'deal', 'programme', 'program',
+];
+const EN_DISPUTE_KEYWORDS = [
+  'lawsuit', 'litigation', 'court', 'ruling', 'judgment', 'judgement',
+  'dispute', 'fraud', 'default', 'insolvency', 'bankruptcy', 'arrears',
+  'penalty', 'fine', 'probe', 'investigation',
+];
+const EN_NORMATIVE_KEYWORDS = [
+  'regulation', 'regulator', 'regulatory', 'rulebook', 'guideline', 'standard',
+  'framework', 'taxonomy', 'directive', 'legislation', 'supervision', 'compliance',
+];
+
 const DISPUTE_KEYWORDS = [
   '案例', '典型案例', '判决', '裁判', '纠纷', '诉讼',
   '仲裁', '立案', '审判', '法院判', '高院', '中院',
@@ -90,7 +113,12 @@ export interface ClassificationResult {
 }
 
 function hasKeywords(text: string, keywords: string[]): { found: boolean; matched: string[] } {
-  const matched = keywords.filter(kw => text.includes(kw));
+  // 纯 ASCII 关键词按小写比对：英文标题里 Factoring / FACTORING / factoring 都会出现，
+  // 原来只做 text.includes(kw) 的话，小写词表永远匹配不到大写开头的英文标题。
+  const lower = text.toLowerCase();
+  const matched = keywords.filter(kw =>
+    /^[\x20-\x7E]+$/.test(kw) ? lower.includes(kw.toLowerCase()) : text.includes(kw)
+  );
   return { found: matched.length > 0, matched };
 }
 
@@ -117,7 +145,7 @@ export function classifyArticle(title: string, content: string = ''): Classifica
   }
 
   // 1. 争议解决
-  const disputeResult = hasKeywords(text, DISPUTE_KEYWORDS);
+  const disputeResult = hasKeywords(text, [...DISPUTE_KEYWORDS, ...EN_DISPUTE_KEYWORDS]);
   if (disputeResult.found && disputeResult.matched.length >= 2) {
     return {
       section: 'dispute',
@@ -133,7 +161,7 @@ export function classifyArticle(title: string, content: string = ''): Classifica
   }
 
   // 2. 规范文件
-  const normativeResult = hasKeywords(titleText, NORMATIVE_KEYWORDS);
+  const normativeResult = hasKeywords(titleText, [...NORMATIVE_KEYWORDS, ...EN_NORMATIVE_KEYWORDS]);
   if (normativeResult.found) {
     const isFormalDoc = /印发|发布|施行|实施/.test(titleText) || /《.*》/.test(titleText);
     if (isFormalDoc) {
@@ -146,7 +174,7 @@ export function classifyArticle(title: string, content: string = ''): Classifica
   }
 
   // 3. 前沿解读
-  const frontierResult = hasKeywords(titleText, FRONTIER_KEYWORDS);
+  const frontierResult = hasKeywords(titleText, [...FRONTIER_KEYWORDS, ...EN_FRONTIER_KEYWORDS]);
   if (frontierResult.found) {
     return {
       section: 'frontier',
@@ -156,7 +184,7 @@ export function classifyArticle(title: string, content: string = ''): Classifica
   }
 
   // 4. 行业前沿模式
-  const industryResult = hasKeywords(titleText, INDUSTRY_MODEL_KEYWORDS);
+  const industryResult = hasKeywords(titleText, [...INDUSTRY_MODEL_KEYWORDS, ...EN_INDUSTRY_MODEL_KEYWORDS]);
   if (industryResult.found) {
     return {
       section: 'industry_model',
