@@ -25,7 +25,7 @@ export default function ArticleActions({
   articleId: string;
   articleTitle: string;
 }) {
-  const { session, openLogin } = useAuth();
+  const { session, isPending, openLogin } = useAuth();
   const [liked, setLiked] = useState(false);
   const [favorited, setFavorited] = useState(false);
   const [busy, setBusy] = useState<'like' | 'favorite' | null>(null);
@@ -54,6 +54,11 @@ export default function ArticleActions({
       openLogin();
       return;
     }
+    // 待激活账号连写入都会被 RLS 拦掉，与其让人点了看到「操作失败」，不如直接说清原因
+    if (isPending) {
+      setHint('账号待激活：到「我的主页」填邀请码后即可点赞');
+      return;
+    }
     setBusy('like');
     setHint('');
     const next = !liked;
@@ -72,6 +77,10 @@ export default function ArticleActions({
   async function toggleFavorite() {
     if (!session) {
       openLogin();
+      return;
+    }
+    if (isPending) {
+      setHint('账号待激活：到「我的主页」填邀请码后即可收藏');
       return;
     }
     setBusy('favorite');
