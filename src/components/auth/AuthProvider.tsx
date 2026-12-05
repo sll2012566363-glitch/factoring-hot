@@ -33,6 +33,8 @@ type AuthContextValue = {
   profile: Profile | null;
   loading: boolean;
   isAdmin: boolean;
+  /** 已注册但还没激活（status='pending'）：能读，不能点赞/收藏。 */
+  isPending: boolean;
   /** 账号被停用时非空：已强制登出，页面顶部据此提示原因。 */
   blockedMessage: string;
   clearBlocked: () => void;
@@ -50,7 +52,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** 从登录态里的联系方式猜登录方式。微信登录的 uid 形如 `wx:`。 */
 function guessLoginMethod(session: SessionLike): LoginMethod {
-  if (session.user.id?.startsWith('wx:')) return 'wechat';
+  const id = session.user.id || '';
+  // `wb:` = WorkBuddy 账号（库里 last_login_method 实测就是这个值）。
+  // `wx:` = 微信。`wu:` 是云库给出的另一种联合登录前缀，库里那条 `wu:` 档案
+  // 从未成功记过登录方式、无从反查，按命名对仗推断为微信侧（wechat user）。
+  // 推断可能不准，但它只决定「首次登录记什么」，且后台展示优先用库里已记录的值。
+  if (id.startsWith('wx:') || id.startsWith('wu:')) return 'wechat';
   if (session.user.phone) return 'phone';
   if (session.user.email) return 'email';
   return 'workbuddy';
@@ -88,7 +95,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // 账号被停用：登录态本身是云库签发的，前端拦不住「签发」，
     // 但可以把人立刻踢出去并说明原因。真正的门是库里的 RLS（写入策略要求 status='active'）。
-    if (resolved && resolved.status !== 'active') {
+    //
+    // 注意只踢 disabled，不踢 pending：pending 是「刚注册、还没拿到邀请码」，
+    // 它本来就该能进来看看，只是点赞收藏会被 RLS 挡住。把 pending 也踢掉的话，
+    // 用户会以为注册失败，连「去哪要邀请码」这句提示都看不到。
+    if (resolved && resolved.status === 'disabled') {
       try {
         await cloud.auth.signOut();
       } catch {
@@ -239,6 +250,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       loading,
       isAdmin: profile?.role === 'admin' && profile.status === 'active',
+      isPending: profile?.status === 'pending',
       blockedMessage,
       clearBlocked: () => setBlockedMessage(''),
       sessionExpired,

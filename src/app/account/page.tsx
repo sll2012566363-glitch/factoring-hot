@@ -11,6 +11,7 @@ import {
   fetchMyLikes,
   fetchMyLoginHistory,
   fetchMyViews,
+  redeemInvite,
   LOGIN_METHOD_LABELS,
   updateMyProfile,
   type LoginHistoryRow,
@@ -31,7 +32,7 @@ function formatTime(value: string): string {
 }
 
 export default function AccountPage() {
-  const { session, profile, loading, isAdmin, openLogin, refreshProfile, signOut } = useAuth();
+  const { session, profile, loading, isAdmin, isPending, openLogin, refreshProfile, signOut } = useAuth();
   const [tab, setTab] = useState<Tab>('profile');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
@@ -45,6 +46,10 @@ export default function AccountPage() {
   const [logins, setLogins] = useState<LoginHistoryRow[]>([]);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteMessage, setInviteMessage] = useState('');
+  const [inviteError, setInviteError] = useState('');
 
   useEffect(() => {
     if (!profile) return;
@@ -71,6 +76,32 @@ export default function AccountPage() {
       setMessage('保存失败，请稍后再试');
     }
     setSaving(false);
+  }
+
+  /** 兑换邀请码：成功后账号从「待激活」转正，并可能带上码里指定的角色。 */
+  async function applyInvite() {
+    const code = inviteCode.trim();
+    if (!code) {
+      setInviteError('请先填入邀请码');
+      return;
+    }
+    setInviteBusy(true);
+    setInviteError('');
+    setInviteMessage('');
+    const result = await redeemInvite(code);
+    if (!result.ok) {
+      setInviteBusy(false);
+      setInviteError(result.message);
+      return;
+    }
+    await refreshProfile();
+    setInviteBusy(false);
+    setInviteCode('');
+    setInviteMessage(
+      result.profile.role === 'admin'
+        ? '邀请码已生效，当前账号现在是管理员。'
+        : '邀请码已生效，账号已激活，可以点赞、收藏了。'
+    );
   }
 
   /** 导出走浏览器本地生成，不经过服务端：数据本来就在你手里，没必要再上传一次。 */
@@ -157,10 +188,41 @@ export default function AccountPage() {
             <div>
               <h2>{profile?.display_name || session.user.name || '已登录用户'}</h2>
               <p>{profile?.email || profile?.phone || session.user.email || '未绑定邮箱/手机号'}</p>
-              <span className={`account-badge ${isAdmin ? 'is-admin' : ''}`}>
-                {isAdmin ? '管理员' : '普通用户'}
+              <span className={`account-badge ${isAdmin ? 'is-admin' : isPending ? 'is-pending' : ''}`}>
+                {isAdmin ? '管理员' : isPending ? '待激活' : '普通用户'}
               </span>
             </div>
+          </section>
+
+          <section className={`account-invite ${isPending ? 'is-pending' : ''}`}>
+            <h3>{isPending ? '账号还没有激活' : '有新的邀请码？'}</h3>
+            <p>
+              {isPending ? (
+                <>
+                  这个账号目前是<strong>待激活</strong>状态：公开内容都能看，但点赞、收藏、修改资料这些写入会被数据库直接拦下。
+                  向站点负责人要一个邀请码，填在这里就能转正；如果对方给的是管理员邀请码，填完会直接拿到管理权限。
+                </>
+              ) : (
+                <>已经激活的账号也能再填一次邀请码——如果对方发来的是管理员邀请码，填完角色会升上去（已经是管理员的不会被降级）。</>
+              )}
+            </p>
+            <div className="account-invite-row">
+              <input
+                value={inviteCode}
+                onChange={(event) => {
+                  setInviteCode(event.target.value.toUpperCase());
+                  setInviteError('');
+                }}
+                placeholder="粘贴 12 位邀请码"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button type="button" className="auth-submit" onClick={() => void applyInvite()} disabled={inviteBusy}>
+                {inviteBusy ? '验证中…' : isPending ? '激活账号' : '使用邀请码'}
+              </button>
+            </div>
+            {inviteMessage && <p className="auth-info">{inviteMessage}</p>}
+            {inviteError && <p className="auth-error">{inviteError}</p>}
           </section>
 
           <div className="account-tabs" role="tablist">

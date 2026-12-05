@@ -7,7 +7,7 @@ import LoginPanel from '@/components/auth/LoginPanel';
 import { useAuth } from '@/components/auth/AuthProvider';
 
 export default function LoginPage() {
-  const { session, profile, loading, isAdmin, refreshProfile } = useAuth();
+  const { session, profile, loading, isAdmin, isPending, refreshProfile } = useAuth();
   const [adminMode, setAdminMode] = useState(false);
 
   useEffect(() => {
@@ -34,7 +34,11 @@ export default function LoginPage() {
             <p className="auth-kicker">Signed in</p>
             <h2>{profile?.display_name || session.user.name || '已登录'}</h2>
             <p className="auth-sub">
-              {isAdmin ? '当前账号拥有管理员权限。' : '当前账号为普通用户，可点赞、收藏与查看阅读记录。'}
+              {isAdmin
+                ? '当前账号拥有管理员权限。'
+                : isPending
+                  ? '当前账号是「待激活」状态，需要一个邀请码才能在「我的主页」里激活。'
+                  : '当前账号为普通用户，可点赞、收藏与查看阅读记录。'}
             </p>
             <div className="login-state-actions">
               {isAdmin && <Link href="/admin" className="auth-submit">进入管理后台</Link>}
@@ -47,6 +51,15 @@ export default function LoginPage() {
         )}
 
         <aside className="login-side">
+          <section className="rail-card">
+            <span className="rail-kicker">首次登录</span>
+            <p>
+              本站不开放自由注册。第一次用手机号或邮箱登录会自动建号，但账号是<strong>待激活</strong>状态：
+              公开内容都能看，点赞、收藏、改资料要先激活。
+            </p>
+            <p>激活只需要一个邀请码——向站点负责人索取，登录后在「我的主页」填入即可。</p>
+            <Link href="/account" className="rail-link">去我的主页激活</Link>
+          </section>
           <section className="rail-card">
             <span className="rail-kicker">账号能做什么</span>
             <ul className="rail-list">

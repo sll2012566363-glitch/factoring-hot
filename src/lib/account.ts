@@ -1,7 +1,9 @@
 import { describeAdminError } from '@/lib/admin-errors';
 import { adminRequest } from '@/lib/admin-fetch';
 import { cloud } from '@/lib/cloud';
+import { describeInviteError } from '@/lib/invite-messages';
 import type { AiModelRow } from '@/lib/ai-models';
+export { describeInviteError } from '@/lib/invite-messages';
 import type {
   AdminActivity,
   AdminOverview,
@@ -11,6 +13,8 @@ import type {
   ArticleLikeRow,
   ArticleViewRow,
   AuditLogRow,
+  CreatedInvite,
+  Invite,
   Profile,
   UserRole,
   UserStatus,
@@ -401,9 +405,18 @@ export async function setFeedbackStatus(
 // 只有「一个在职管理员都没有」时才放行；还有管理员时一律拒绝（admin_exists）。
 // 所以它平时是个死门，只在真锁死的那天开门。
 
-export async function claimAdminWhenOrphaned(): Promise<string | null> {
-  const { error } = await cloud.database.rpc('claim_admin_when_orphaned');
-  return error ? describeAdminError(error.message) : null;
+/**
+ * 站点没有在职管理员时，把当前账号补成管理员（灾难恢复）。
+ *
+ * 必须带恢复码：这个函数原先没有任何校验，等于「管理员一被误停用，
+ * 任何登录者点一下就拿到超管」。恢复码由管理员在后台设定（set_recovery_code），
+ * 库里只存 md5；从未设过就一律拒绝（安全默认），此时只能由部署方在数据库侧处理。
+ */
+export async function claimAdminWhenOrphaned(recoveryCode: string): Promise<string | null> {
+  const { error } = await cloud.database.rpc('claim_admin_when_orphaned', {
+    p_recovery_code: recoveryCode,
+  });
+  return error ? describeInviteError(error.message) : null;
 }
 
 // ── API Key 管理 ──
@@ -551,4 +564,80 @@ export async function testAiModel(
     model: data?.model ?? input.model ?? '',
     sample: data?.sample ?? '',
   };
+}
+
+// ── 邀请码与账号激活 ──
+//
+// 建号策略：任何人登录都能建档案，但新档案落 `pending`——能读、不能写。
+// 要真正用起来，得像管理员要一个邀请码。这样读者侧的门槛是「一个码」，
+// 而不是「先注册、再找人手动改角色」这种要管理员盯着的事。
+
+/**
+ * 把库函数抛出的英文错误码翻成人话。
+ *
+ * 直接用 error.message 的话，用户会看到 `invalid_code` 这四个字母——
+ * 而这恰恰是最需要说清楚的地方（码填错了 / 过期了 / 被别人用掉了，
+ * 三种情况的处置完全不同）。
+ */
+
+/** 生成邀请码。返回值里的 `code` 是明文，**只此一次**，关掉弹窗就找不回来了。 */
+export async function createInvite(
+  role: UserRole,
+  note: string,
+  days: number
+): Promise<{ ok: true; invite: CreatedInvite } | { ok: false; message: string }> {
+  const { data, error } = await cloud.database.rpc('admin_create_invite', {
+    p_role: role,
+    p_note: note,
+    p_days: days,
+  });
+  if (error) return { ok: false, message: describeInviteError(error.message) };
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return { ok: false, message: '邀请码生成失败，请重试' };
+  return { ok: true, invite: row as CreatedInvite };
+}
+
+/** 邀请码列表。只有管理员能取（库里的 RLS 也这么判）。 */
+export async function fetchInvites(limit = 50): Promise<Invite[]> {
+  const { data, error } = await cloud.database.rpc('admin_list_invites', { p_limit: limit });
+  if (error) {
+    console.error('admin_list_invites failed:', error);
+    return [];
+  }
+  return (data as Invite[]) || [];
+}
+
+/** 撤销一条尚未使用的邀请。 */
+export async function revokeInvite(id: number): Promise<string | null> {
+  const { error } = await cloud.database.rpc('admin_revoke_invite', { p_id: id });
+  return error ? describeInviteError(error.message) : null;
+}
+
+/**
+ * 兑换邀请码：把当前账号从 pending 激活为 active，并按码上指定的角色授权。
+ *
+ * 只升不降——码是 member 时不会把一个已经到 admin 的账号降回去（库里也是这么写的），
+ * 否则管理员误点一次兑换就把自己降权了。
+ */
+export async function redeemInvite(
+  code: string
+): Promise<{ ok: true; profile: Profile } | { ok: false; message: string }> {
+  const { data, error } = await cloud.database.rpc('redeem_invite', { p_code: code });
+  if (error) return { ok: false, message: describeInviteError(error.message) };
+  const row = unwrapProfile(data);
+  if (!row) return { ok: false, message: '兑换成功但读不到账号状态，请刷新页面查看' };
+  return { ok: true, profile: row };
+}
+
+/**
+ * 设置「孤儿领养」恢复码。
+ *
+ * 为什么需要它：`claim_admin_when_orphaned` 的设计是「没有在职管理员时，
+ * 任一有档案的人可申请接管」。原实现没有任何校验，等于管理员一被误停用，
+ * 任何登录者都能拿到超管。加上恢复码之后，只有知道这个码的人能接管。
+ * 码本身只存 md5，管理员自己也看不到明文——设完就得记住。
+ */
+export async function setRecoveryCode(code: string): Promise<string | null> {
+  const { error } = await cloud.database.rpc('set_recovery_code', { p_code: code });
+  return error ? describeInviteError(error.message) : null;
 }

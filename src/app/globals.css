@@ -1538,6 +1538,38 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .admin-recovery .admin-mini{border-color:var(--gold);color:#8a6a2f;background:#fff}
 .admin-recovery .admin-mini:disabled{opacity:.45;cursor:not-allowed}
 .admin-recovery-msg{margin:10px 0 0!important;font-size:12.5px;color:var(--navy)}
+.admin-recovery-input{width:100%;max-width:280px;margin:0 0 10px;padding:6px 9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink);font-size:12.5px;border-radius:0;display:block}
+
+/* ── 后台 · 邀请码 ───────────────────────────────────── */
+.admin-invites .admin-block-note{color:var(--muted)}
+.admin-invite-intro{margin:0 0 16px;padding:14px 16px;font-size:12.5px;line-height:1.85;color:var(--ink-2);
+  background:var(--bg-2);border-left:2px solid var(--navy)}
+.admin-invite-intro strong{color:var(--ink)}
+.admin-invite-form{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}
+.admin-invite-form label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--muted)}
+.admin-invite-form select,.admin-invite-form input{padding:6px 9px;border:1px solid var(--line);background:#fff;
+  color:var(--ink);font-size:12.5px;border-radius:0;min-width:150px}
+.admin-invite-form input[type="number"]{width:96px;min-width:0}
+.admin-invite-form .admin-mini{padding:7px 14px}
+.admin-invite-created{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  margin-bottom:16px;padding:14px 18px;background:var(--gold-soft);border-left:3px solid var(--gold)}
+.admin-invite-created code{display:block;margin:6px 0 4px;font-family:var(--mono,ui-monospace,SFMono-Regular,monospace);
+  font-size:20px;letter-spacing:.16em;color:var(--ink)}
+.admin-invite-created small{font-size:11.5px;color:var(--muted)}
+.admin-status.is-pending{border-color:var(--gold);color:#8a6a2f}
+
+/* ── 账号 · 邀请码激活 ───────────────────────────────── */
+.account-invite{margin-top:20px;padding:16px 18px;border:1px solid var(--line);border-left:3px solid var(--navy);background:var(--bg-2)}
+.account-invite.is-pending{border-left-color:var(--gold);background:var(--gold-soft)}
+.account-invite h3{font-family:var(--serif);font-size:15px;margin:0 0 8px;color:var(--ink)}
+.account-invite p{margin:0 0 12px;font-size:12.5px;line-height:1.8;color:var(--ink-2)}
+.account-invite p strong{color:var(--ink)}
+.account-invite-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.account-invite-row input{flex:1;min-width:200px;max-width:320px;padding:8px 10px;border:1px solid var(--line);
+  background:#fff;color:var(--ink);font-size:13px;letter-spacing:.08em;border-radius:0}
+.account-invite-row .auth-submit{width:auto;padding:9px 18px;margin:0}
+.account-badge.is-pending{border-color:var(--gold);color:#8a6a2f}
 
 /* ── 后台 · 用户搜索与翻页 ───────────────────────────── */
 .admin-search{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}

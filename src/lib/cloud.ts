@@ -21,7 +21,16 @@ export type FeedbackInsert = {
 };
 
 export type UserRole = 'member' | 'admin';
-export type UserStatus = 'active' | 'disabled';
+/**
+ * 账号状态三态：
+ * - `active`   正常，可读可写（点赞/收藏都放行）
+ * - `pending`  已注册但未激活。能登录、能读，写操作会被 RLS 挡住——
+ *              新注册一律落这里，凭邀请码（或管理员手动）才升 active。
+ *              和 disabled 分开的原因见 AuthProvider：disabled 会被立刻踢下线，
+ *              而「刚注册、还在等邀请码」的人不该被当成违规账号踢出去。
+ * - `disabled` 被管理员停用，登录即踢。
+ */
+export type UserStatus = 'active' | 'pending' | 'disabled';
 
 export type Profile = {
   user_id: string;
@@ -37,6 +46,35 @@ export type Profile = {
   last_login_at?: string | null;
   /** 上次登录用的方式：phone / email / wechat / workbuddy / other */
   last_login_method?: string | null;
+};
+
+/** 邀请码状态。由库函数按 撤销 → 已用 → 过期 → 可用 的优先级算出来。 */
+export type InviteState = 'active' | 'used' | 'expired' | 'revoked';
+
+/**
+ * 邀请码。**库里只有码的 md5 与后 4 位提示，没有明文**——
+ * 明文只在 admin_create_invite 的那一次响应里出现，与 API Key 的处理方式一致。
+ */
+export type Invite = {
+  id: number;
+  code_hint: string;
+  role: UserRole;
+  note: string;
+  expires_at: string | null;
+  used_by: string | null;
+  used_by_name: string | null;
+  used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  state: InviteState;
+};
+
+/** 新建邀请的返回：`code` 是唯一一次能看到明文的地方，关掉就找不回来了。 */
+export type CreatedInvite = {
+  id: number;
+  code: string;
+  role: UserRole;
+  expires_at: string | null;
 };
 
 export type ArticleViewRow = {

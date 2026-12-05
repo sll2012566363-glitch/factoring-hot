@@ -34,14 +34,19 @@ import {
   fetchAiControlRows,
   claimAdminWhenOrphaned,
   createAiModel,
+  createInvite,
   deleteAiModel,
   fetchAiModels,
+  fetchInvites,
+  revokeInvite,
   setAiModel,
   testAiModel,
   setAiControl,
   setFeedbackStatus,
+  setRecoveryCode,
   setUserRole,
   setUserStatus,
+  LOGIN_METHOD_LABELS,
   type AiControlRow,
   type FeedbackRow,
 } from '@/lib/account';
@@ -80,7 +85,15 @@ import {
   shortCategory,
   sortForReview,
 } from '@/lib/feedback';
-import type { AdminActivity, AdminOverview, AdminTopArticle, AdminUser, AuditLogRow } from '@/lib/cloud';
+import type {
+  AdminActivity,
+  AdminOverview,
+  AdminTopArticle,
+  AdminUser,
+  AuditLogRow,
+  CreatedInvite,
+  Invite,
+} from '@/lib/cloud';
 import type { AiUsagePayload } from '@/lib/ai-usage';
 
 type Tab = 'overview' | 'sources' | 'users' | 'content' | 'ai' | 'models' | 'feedback' | 'audit';
@@ -134,6 +147,25 @@ function formatTime(value?: string | null): string {
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('zh-CN').format(value);
 }
+
+/** 邀请码有效期只关心到哪天，带上年份避免跨年看混。 */
+function formatDay(value?: string | null): string {
+  if (!value) return '长期有效';
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(value));
+}
+
+/** 邀请码状态 → 中文标签 + 复用用户表格的状态配色。 */
+const INVITE_STATE_META: Record<string, { label: string; className: string }> = {
+  active: { label: '可用', className: 'is-active' },
+  used: { label: '已使用', className: 'is-pending' },
+  expired: { label: '已过期', className: 'is-disabled' },
+  revoked: { label: '已撤销', className: 'is-disabled' },
+};
 
 /** token 量级差很大（探活几十，批量评分几千），统一到「万」更好比。 */
 function formatTokens(value: number): string {
@@ -192,12 +224,27 @@ export default function AdminPage() {
   const [noteDraft, setNoteDraft] = useState<Record<number, string>>({});
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [recoveryMessage, setRecoveryMessage] = useState('');
+  // 变量名不能叫 setRecoveryCode：会和下面从 account.ts 导入的同名函数撞车（那个是「设定恢复码」）
+  const [recoveryCode, setClaimCode] = useState('');
   const [userTotal, setUserTotal] = useState(0);
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [userQuery, setUserQuery] = useState('');
   const [userSearchDraft, setUserSearchDraft] = useState('');
   const [usersLoading, setUsersLoading] = useState(false);
+  // 邀请码：生成后明文只出现一次，所以单独存一份 createdInvite 常驻展示，直到用户关掉
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [invitesLoading, setInvitesLoading] = useState(false);
+  const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviteDays, setInviteDays] = useState(7);
+  const [inviteMessage, setInviteMessage] = useState('');
+  const [createdInvite, setCreatedInvite] = useState<CreatedInvite | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  // 恢复码：设定入口与「用恢复码领养」是两个不同动作，各自一份 state，避免互相把输入冲掉
+  const [newRecoveryCode, setNewRecoveryCode] = useState('');
+  const [recoverySetMessage, setRecoverySetMessage] = useState('');
+  const [recoverySetBusy, setRecoverySetBusy] = useState(false);
   const [aiModels, setAiModels] = useState<AiModelRow[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsMessage, setModelsMessage] = useState('');
@@ -632,16 +679,98 @@ export default function AdminPage() {
   async function tryRecovery() {
     setRecoveryBusy(true);
     setRecoveryMessage('');
-    const error = await claimAdminWhenOrphaned();
+    const error = await claimAdminWhenOrphaned(recoveryCode.trim());
     if (error) {
       setRecoveryBusy(false);
       setRecoveryMessage(error);
       return;
     }
     setRecoveryMessage('已把当前账号设为管理员，正在重新加载权限…');
+    setClaimCode('');
     await refreshProfile();
     setRecoveryBusy(false);
   }
+
+  // ── 邀请码 ──
+
+  const loadInvites = useCallback(async () => {
+    if (!isAdmin) return;
+    setInvitesLoading(true);
+    setInvites(await fetchInvites());
+    setInvitesLoading(false);
+  }, [isAdmin]);
+
+  async function handleCreateInvite() {
+    setInviteBusy(true);
+    setInviteMessage('');
+    setCreatedInvite(null);
+    const result = await createInvite(inviteRole, inviteNote.trim(), inviteDays);
+    setInviteBusy(false);
+    if (!result.ok) {
+      setInviteMessage(result.message);
+      return;
+    }
+    setCreatedInvite(result.invite);
+    setInviteNote('');
+    setInviteMessage('邀请码已生成。明文只显示这一次，关掉这一段就找不回来了。');
+    await loadInvites();
+  }
+
+  async function handleRevokeInvite(row: Invite) {
+    setInviteBusy(true);
+    setInviteMessage('');
+    const error = await revokeInvite(row.id);
+    setInviteBusy(false);
+    if (error) {
+      setInviteMessage(error);
+      return;
+    }
+    setInviteMessage(`已撤销尾号 ${row.code_hint} 的邀请码`);
+    await loadInvites();
+  }
+
+  async function copyCreatedInvite() {
+    if (!createdInvite) return;
+    try {
+      await navigator.clipboard.writeText(createdInvite.code);
+      setInviteMessage('已复制到剪贴板，发给对方即可。');
+    } catch {
+      setInviteMessage('浏览器不允许自动复制，请手动选中上面的邀请码。');
+    }
+  }
+
+  async function handleSetRecoveryCode() {
+    const code = newRecoveryCode.trim();
+    if (code.length < 8) {
+      setRecoverySetMessage('恢复码至少 8 位，太短容易被猜到。');
+      return;
+    }
+    setRecoverySetBusy(true);
+    setRecoverySetMessage('');
+    const error = await setRecoveryCode(code);
+    setRecoverySetBusy(false);
+    if (error) {
+      setRecoverySetMessage(error);
+      return;
+    }
+    setNewRecoveryCode('');
+    setRecoverySetMessage('恢复码已更新。请自己另外存一份——这里只存哈希，忘了就只能重设。');
+  }
+
+  /** 登录方式：库里记录过就用它，没有才按 uid 前缀兜底。 */
+  function loginMethodLabel(user: AdminUser): string {
+    const recorded = user.last_login_method;
+    if (recorded) return LOGIN_METHOD_LABELS[recorded] || recorded;
+    const id = user.user_id || '';
+    if (id.startsWith('wb:')) return LOGIN_METHOD_LABELS.workbuddy;
+    if (id.startsWith('wx:') || id.startsWith('wu:')) return LOGIN_METHOD_LABELS.wechat;
+    return '未记录';
+  }
+
+  // 邀请码只在切到「用户与权限」时才拉，避免每次进后台都多打一次库
+  useEffect(() => {
+    if (tab === 'users') void loadInvites();
+  }, [tab, loadInvites]);
 
   const feedbackCounts = countByStatus(feedbacks);
   const openFeedback = feedbackCounts.open;
@@ -695,10 +824,19 @@ export default function AdminPage() {
           <div className="admin-recovery">
             <h3>站点已经没有人能进后台？</h3>
             <p>
-              如果原来那位管理员账号丢了、或者被误停用，这里可以把<strong>当前登录的这个账号</strong>直接补成管理员。
-              只有当站点上一个在职管理员都不剩时才会生效；只要还有管理员，这个按钮点了也不会改变任何东西，
-              所以平时不必担心被人抢权限。
+              如果原来那位管理员账号丢了、或者被误停用，可以用<strong>恢复码</strong>把当前登录的这个账号补成管理员。
+              只有当站点上一个在职管理员都不剩时才会生效；只要还有管理员，这里输入什么都不起作用。
+              恢复码由管理员事先在下方设定，没有设定过就用不了——这一点是有意的，免得谁注册个账号就能接管站点。
             </p>
+            <input
+              type="password"
+              className="admin-recovery-input"
+              value={recoveryCode}
+              onChange={(event) => setClaimCode(event.target.value)}
+              placeholder="输入恢复码"
+              autoComplete="off"
+              aria-label="恢复码"
+            />
             <button type="button" className="admin-mini" onClick={() => void tryRecovery()} disabled={recoveryBusy}>
               {recoveryBusy ? '检查中…' : '检查并恢复管理员权限'}
             </button>
@@ -979,6 +1117,7 @@ export default function AdminPage() {
           )}
 
           {tab === 'users' && (
+            <>
             <section className="admin-block">
               <div className="admin-block-head">
                 <div><span className="rail-kicker">Users</span><h2>用户与权限</h2></div>
@@ -1027,7 +1166,7 @@ export default function AdminPage() {
               ) : (
                 <div className="admin-table-wrap">
                   <table className="admin-table admin-table--users">
-                    <thead><tr><th>用户</th><th>联系方式</th><th>角色</th><th>状态</th><th>阅读 / 点赞</th><th>最近登录</th><th>操作</th></tr></thead>
+                    <thead><tr><th>用户</th><th>联系方式</th><th>登录方式</th><th>角色</th><th>状态</th><th>阅读 / 点赞</th><th>最近登录</th><th>操作</th></tr></thead>
                     <tbody>
                       {users.map((user) => (
                         <tr key={user.user_id}>
@@ -1036,6 +1175,7 @@ export default function AdminPage() {
                             <small>{user.org || '未填写机构'}</small>
                           </td>
                           <td>{maskPhone(user.phone) !== '—' ? maskPhone(user.phone) : maskEmail(user.email)}</td>
+                          <td>{loginMethodLabel(user)}</td>
                           <td>
                             <select
                               value={user.role}
@@ -1046,7 +1186,11 @@ export default function AdminPage() {
                               <option value="admin">管理员</option>
                             </select>
                           </td>
-                          <td><span className={`admin-status ${user.status === 'active' ? 'is-active' : 'is-disabled'}`}>{user.status === 'active' ? '正常' : '已停用'}</span></td>
+                          <td>
+                            <span className={`admin-status ${user.status === 'active' ? 'is-active' : user.status === 'pending' ? 'is-pending' : 'is-disabled'}`}>
+                              {user.status === 'active' ? '正常' : user.status === 'pending' ? '待激活' : '已停用'}
+                            </span>
+                          </td>
                           <td>{user.view_count} / {user.like_count}</td>
                           <td>{formatTime(user.last_seen_at)}</td>
                           <td>
@@ -1103,10 +1247,159 @@ export default function AdminPage() {
               <div className="admin-permission-note">
                 <h3>权限边界</h3>
                 <p><strong>普通用户</strong>：浏览公开内容、点赞、查看自己的阅读记录与资料。</p>
-                <p><strong>管理员</strong>：在普通用户权限之上，查看全站浏览与点赞统计、用户列表、调整角色与启停账号。</p>
-                <p>所有管理员接口都在数据库函数内再次校验身份；首个登录账号自动成为管理员。</p>
+                <p><strong>管理员</strong>：在普通用户权限之上，查看全站浏览与点赞统计、用户列表、调整角色与启停账号、生成邀请码。</p>
+                <p>所有管理员接口都在数据库函数内再次校验身份；首个登录账号自动成为管理员，之后新注册账号一律是「待激活」，需要邀请码才能转正。</p>
               </div>
             </section>
+
+            <section className="admin-block admin-invites">
+              <div className="admin-block-head">
+                <div><span className="rail-kicker">Invites</span><h2>邀请码</h2></div>
+                <span className="admin-block-note">新注册默认「待激活」，凭码转正</span>
+              </div>
+
+              <p className="admin-invite-intro">
+                站点不开放自由注册：任何人第一次登录只会拿到一个<strong>待激活</strong>账号——能看公开内容，但点赞、改资料、进后台这些都写不进去
+                （数据库的行级权限只放行「正常」状态的账号）。把下面生成的邀请码给对方，他登录后在「我的」页面填码即可激活。
+                码在库里只存了哈希，明文只出现这一次；管理员可以随时撤销尚未使用的码。
+              </p>
+
+              <div className="admin-invite-form">
+                <label>
+                  <span>授予角色</span>
+                  <select
+                    value={inviteRole}
+                    onChange={(event) => setInviteRole(event.target.value as 'member' | 'admin')}
+                    disabled={inviteBusy}
+                  >
+                    <option value="member">普通用户</option>
+                    <option value="admin">管理员</option>
+                  </select>
+                </label>
+                <label>
+                  <span>备注（谁在用）</span>
+                  <input
+                    type="text"
+                    value={inviteNote}
+                    onChange={(event) => setInviteNote(event.target.value)}
+                    placeholder="例如：张三 / 某保理公司法务"
+                    maxLength={60}
+                  />
+                </label>
+                <label>
+                  <span>有效期（天）</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={inviteDays}
+                    onChange={(event) => setInviteDays(Number(event.target.value) || 7)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="admin-mini"
+                  onClick={() => void handleCreateInvite()}
+                  disabled={inviteBusy}
+                >
+                  {inviteBusy ? '处理中…' : '生成邀请码'}
+                </button>
+              </div>
+
+              {createdInvite && (
+                <div className="admin-invite-created">
+                  <div>
+                    <span className="rail-kicker">明文只显示这一次 · 关掉就找不回来</span>
+                    <code>{createdInvite.code}</code>
+                    <small>
+                      {createdInvite.role === 'admin' ? '管理员' : '普通用户'}
+                      {createdInvite.expires_at ? ` · 有效期至 ${formatDay(createdInvite.expires_at)}` : ' · 长期有效'}
+                    </small>
+                  </div>
+                  <button type="button" className="admin-mini" onClick={() => void copyCreatedInvite()}>复制</button>
+                </div>
+              )}
+
+              {inviteMessage && <p className="admin-recovery-msg">{inviteMessage}</p>}
+
+              {invites.length === 0 ? (
+                <p className="account-empty-text">
+                  {invitesLoading ? '读取中…' : '还没有生成过邀请码。'}
+                </p>
+              ) : (
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr><th>尾号</th><th>角色</th><th>备注</th><th>状态</th><th>有效期至</th><th>使用人</th><th>创建</th><th>操作</th></tr>
+                    </thead>
+                    <tbody>
+                      {invites.map((row) => {
+                        const meta = INVITE_STATE_META[row.state] || INVITE_STATE_META.revoked;
+                        return (
+                          <tr key={row.id}>
+                            <td><code>…{row.code_hint}</code></td>
+                            <td>{row.role === 'admin' ? '管理员' : '普通用户'}</td>
+                            <td>{row.note || '—'}</td>
+                            <td><span className={`admin-status ${meta.className}`}>{meta.label}</span></td>
+                            <td>{formatDay(row.expires_at)}</td>
+                            <td>{row.used_by_name || (row.used_by ? '已兑换' : '—')}</td>
+                            <td>{formatTime(row.created_at)}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="admin-mini is-danger"
+                                disabled={row.state !== 'active' || inviteBusy}
+                                onClick={() => {
+                                  if (window.confirm(`撤销尾号 ${row.code_hint} 的邀请码？撤销后对方就兑换不了了。`)) {
+                                    void handleRevokeInvite(row);
+                                  }
+                                }}
+                              >
+                                撤销
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="admin-block admin-recovery-set">
+              <div className="admin-block-head">
+                <div><span className="rail-kicker">Recovery</span><h2>恢复码</h2></div>
+                <span className="admin-block-note">仅在全部管理员失效时才用得上</span>
+              </div>
+              <p className="admin-invite-intro">
+                站点所有管理员都进不来的时候，需要有人把权限捡回来。恢复码就是那唯一一把备用钥匙：设定之后，任何人都能点「检查并恢复管理员权限」，
+                但只有输对恢复码的那个账号会被提权。库里只存哈希，看不到原文；长期不用可以随时在这里换一个新的。
+                建议存在密码管理器里，别和邀请码混在一起。
+              </p>
+              <div className="admin-invite-form">
+                <label>
+                  <span>新恢复码（至少 8 位）</span>
+                  <input
+                    type="password"
+                    value={newRecoveryCode}
+                    onChange={(event) => setNewRecoveryCode(event.target.value)}
+                    placeholder="自己起一串，例如 12 位以上随机字符"
+                    autoComplete="new-password"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="admin-mini"
+                  onClick={() => void handleSetRecoveryCode()}
+                  disabled={recoverySetBusy}
+                >
+                  {recoverySetBusy ? '保存中…' : '设定恢复码'}
+                </button>
+              </div>
+              {recoverySetMessage && <p className="admin-recovery-msg">{recoverySetMessage}</p>}
+            </section>
+            </>
           )}
 
           {tab === 'content' && (

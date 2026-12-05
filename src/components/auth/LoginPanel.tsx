@@ -436,7 +436,8 @@ export default function LoginPanel({
       </button>
 
       <p className="auth-note">
-        未注册的手机号或邮箱验证后将自动创建账号。登录即表示同意本站内容仅用于行业研究，引用请以原文为准。
+        未注册的手机号或邮箱验证后将自动创建账号，但新账号是<strong>待激活</strong>状态，
+        需要站点负责人给的邀请码才能在「我的主页」里激活。登录即表示同意本站内容仅用于行业研究，引用请以原文为准。
       </p>
       <p className="auth-admin-link">
         管理员请从 <Link href="/login?mode=admin" onClick={onClose}>管理员入口</Link> 登录
