@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import Parser from 'rss-parser';
-import { fetch as fetchHtml, Agent, setGlobalDispatcher } from 'undici';
+import { fetch as fetchHtml, Agent, ProxyAgent, setGlobalDispatcher } from 'undici';
 import * as cheerio from 'cheerio';
 import { classifyArticle } from '../lib/classifier';
 import { editorialExclusionReason, isRelevant } from '../lib/relevance';
 import { sanitizePubDate, nowToMinute } from '../lib/date-utils';
 import { keepProcessAlive } from '../lib/keep-process-alive';
 import { readHtmlResponse } from '../lib/http-text';
+import { resolveEgress } from '../lib/egress';
 import { MAX_TITLE_LEN, MIN_TITLE_LEN, matchesNoisePattern } from '../lib/link-noise';
 import { isScriptInvoked } from '../lib/script-entry';
 
@@ -39,22 +40,52 @@ let extendedHealthColumnsAvailable: boolean | null = null;
  * UND_ERR_CONNECT_TIMEOUT，单独发一个请求全部 200ms 内返回。
  *
  * 显式给足连接数、把各类超时拆开（连接 / 响应头 / 响应体），比默认值可控得多。
+ *
+ * 2026-12-05 补：光调池子参数治不好。真正的坑在出网路径——undici 不读
+ * HTTP_PROXY/HTTPS_PROXY（curl 和浏览器读），于是同一台机器上「curl 200ms 通、
+ * 脚本必超时」其实是两个出口：curl 走代理，脚本裸直连。实测财新网直连 8 次
+ * 只成 1 次，走本地代理 8 次全成。所以这里按环境变量决定要不要挂 ProxyAgent，
+ * 配了就走代理，没配就直连——云端部署通常直连，行为不变。
  */
-setGlobalDispatcher(
-  new Agent({
-    connections: 32,
-    keepAliveTimeout: 10_000,
-    keepAliveMaxTimeout: 30_000,
-    connect: { timeout: 12_000 },
-    headersTimeout: 25_000,
-    bodyTimeout: 25_000,
-  })
-);
+const POOL_OPTIONS = {
+  connections: 32,
+  keepAliveTimeout: 10_000,
+  keepAliveMaxTimeout: 30_000,
+  connect: { timeout: 12_000 },
+  headersTimeout: 25_000,
+  bodyTimeout: 25_000,
+} as const;
+
+/**
+ * 双通道出网。
+ *
+ * 主通道默认直连：国内政府站、协会站直连最快——实测发改委、法治日报走代理
+ * 反而 20s 触发 headersTimeout，ICC 从 0.4s 涨到 19s。
+ * 备用通道用环境变量里的代理：部分 CDN / 海外站直连根本连不上——实测财新网
+ * 直连 8 次只成 1 次，走代理 8 次全成。
+ *
+ * 所以不做「一刀切全走代理」，而是主用 + 兜底：主通道连接层失败才切备用，
+ * 切一次就够，不来回试。SOURCE_HTTP_PROXY 是显式强制，用于「我就要全走代理」。
+ */
+const directDispatcher = new Agent(POOL_OPTIONS);
+const egressPlan = resolveEgress(process.env);
+const proxyDispatcher = egressPlan.proxyUrl
+  ? new ProxyAgent({ uri: egressPlan.proxyUrl, ...POOL_OPTIONS })
+  : null;
+const forceProxy = egressPlan.forced && proxyDispatcher !== null;
+
+const primaryDispatcher = forceProxy ? proxyDispatcher! : directDispatcher;
+const backupDispatcher = forceProxy ? null : proxyDispatcher;
+const egressVia = egressPlan.label;
+
+setGlobalDispatcher(primaryDispatcher);
 
 // 8s 对一半的国内站点够用，但 gov/协会站的首包延迟波动很大：
 // 2026-12-02 实测中国银行业协会同一 URL 在 8s 下必超时、15s 下 229ms 就返回，
 // 说明卡的是 TLS/首包而不是内容量。放宽到 15s，并靠 6 路并发把总时长压住。
 const SOURCE_PAGE_TIMEOUT_MS = 20_000;
+/** RSS 通常是几 KB 的 XML，比整页 HTML 轻得多，给 15s 足够；原先 60s 纯属空等。 */
+const RSS_TIMEOUT_MS = 15_000;
 const MAX_AMBIGUOUS_CANDIDATES_PER_SOURCE = 40;
 const MAX_ARTICLES_PER_SOURCE = 50;
 const MAX_HTML_PAGES_PER_SOURCE = 4;
@@ -89,6 +120,31 @@ function describeFetchError(error: unknown): string {
   if (code && !error.message.includes(code)) return `${error.message} [${code}]`;
   if (causeMessage && !error.message.includes(causeMessage)) return `${error.message} (${causeMessage})`;
   return error.message;
+}
+
+const fetchDirect = fetchHtml;
+
+/**
+ * 带备用通道的请求。
+ *
+ * 只在「连接层」失败时才切备用通道（DNS / 连接重置 / 超时 / 5xx 这类），
+ * 4xx 或解析失败切通道没有意义，白白多打一次上游。
+ */
+async function fetchWithFailover(
+  ...args: Parameters<typeof fetchHtml>
+): Promise<Awaited<ReturnType<typeof fetchHtml>>> {
+  try {
+    return await fetchDirect(...args);
+  } catch (error) {
+    if (!backupDispatcher) throw error;
+    if (classifyFetchFailure(describeFetchError(error)) !== 'connection') throw error;
+    const target = String(args[0]).slice(0, 70);
+    console.log(`  ⇄ ${target} 主通道连不上，切备用通道…`);
+    return await fetchDirect(args[0], {
+      ...args[1],
+      dispatcher: backupDispatcher,
+    } as Parameters<typeof fetchHtml>[1]);
+  }
 }
 
 interface Source {
@@ -204,7 +260,19 @@ async function fetchRSS(source: Source): Promise<Article[]> {
   }
 
   try {
-    const feed = await parser.parseURL(source.rss);
+    // 自己取 XML 再交给 parser 解析，不用 parser.parseURL：
+    // parseURL 走 Node 原生 http 模块，既不吃 setGlobalDispatcher 的连接池，
+    // 也不认 HTTP_PROXY，超时还写死在库内部（60s）——ICC 的 RSS 就这么空转一分钟。
+    const response = await fetchWithFailover(source.rss, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+      },
+      signal: AbortSignal.timeout(RSS_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`RSS HTTP ${response.status}`);
+    const xml = await readHtmlResponse(response as unknown as Response);
+    const feed = await parser.parseString(xml);
     console.log(`✓ RSS: ${feed.items.length} items from ${source.name}`);
 
     return feed.items
@@ -252,7 +320,7 @@ async function fetchDahecube(source: Source): Promise<Article[]> {
   const articles: Article[] = [];
   try {
     for (let pno = 1; pno <= MAX_HTML_PAGES_PER_SOURCE && articles.length < MAX_ARTICLES_PER_SOURCE; pno++) {
-      const response = await fetchHtml('https://app.dahecube.com/napi/news/pc/list', {
+      const response = await fetchWithFailover('https://app.dahecube.com/napi/news/pc/list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channelid: 1, pno, psize: MAX_ARTICLES_PER_SOURCE }),
@@ -290,7 +358,7 @@ async function fetchDahecube(source: Source): Promise<Article[]> {
 async function fetch36kr(source: Source): Promise<Article[]> {
   const articles: Article[] = [];
   try {
-    const response = await fetchHtml('https://gateway.36kr.com/api/mis/nav/home/nav/rank/hot', {
+    const response = await fetchWithFailover('https://gateway.36kr.com/api/mis/nav/home/nav/rank/hot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -333,7 +401,7 @@ async function fetchCcxi(source: Source): Promise<Article[]> {
     const orderby = JSON.stringify({ chuangjianshijian: 'desc' });
     for (let pageNo = 1; pageNo <= MAX_HTML_PAGES_PER_SOURCE && articles.length < MAX_ARTICLES_PER_SOURCE; pageNo++) {
       const url = `https://website-api.ccxi.com.cn/admin/content/wzgl/page?pageNo=${pageNo}&pageSize=${MAX_ARTICLES_PER_SOURCE}&orderby=${encodeURIComponent(orderby)}`;
-      const response = await fetchHtml(url, {
+      const response = await fetchWithFailover(url, {
         headers: { 'Accept': 'application/json' },
         signal: AbortSignal.timeout(30000),
       });
@@ -370,7 +438,7 @@ async function fetchShanghaiScfa(source: Source): Promise<Article[]> {
     for (const category of ['news', 'notice', 'focus', 'research']) {
       for (let page = 1; page <= 2 && articles.length < MAX_ARTICLES_PER_SOURCE; page++) {
         const url = `http://train.shanghaiscfa.com/scfa_cms/api/public/category/${category}/articles?current=${page}&size=20`;
-        const response = await fetchHtml(url, {
+        const response = await fetchWithFailover(url, {
           headers: { Accept: 'application/json' },
           signal: AbortSignal.timeout(SOURCE_PAGE_TIMEOUT_MS),
         });
@@ -421,7 +489,7 @@ async function fetchNfra(source: Source): Promise<Article[]> {
       // 分页参数是 pageIndex（不是 pageNum）：写成 pageNum 时接口不报错，
       // 但每页都返回第一页，去重后永远只有 20 条。
       const url = `https://www.nfra.gov.cn/cbircweb/DocInfo/SelectDocByItemIdAndChild?itemId=${itemId}&pageSize=20&pageIndex=${pageNum}`;
-      const response = await fetchHtml(url, {
+      const response = await fetchWithFailover(url, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(SOURCE_PAGE_TIMEOUT_MS),
       });
@@ -473,11 +541,11 @@ const API_FETCHERS: Record<string, ApiFetcher> = {
 
 // 列表页「非文章链接」的判定规则在 lib/link-noise 里，便于用真实标题样本做单测。
 // 长度阈值也从那里来：抓取和单测必须用同一把尺子，否则改了规则还以为在验证同一件事。
-function isNoiseLink(title: string, href: string): boolean {
+function isNoiseLink(title: string, href: string, sourceUrl?: string): boolean {
   if (!title || title.length < MIN_TITLE_LEN || title.length > MAX_TITLE_LEN) return true;
   if (!href || href === '#') return true;
   if (editorialExclusionReason(title, href)) return true;
-  return matchesNoisePattern(title, href);
+  return matchesNoisePattern(title, href, sourceUrl);
 }
 
 // 政务网站（如天津市地方金融管理局）用 onclick="isDownLoad(this,'url')" 打开文章页，
@@ -515,7 +583,7 @@ function genericExtract($: cheerio.CheerioAPI, source: Source, baseUrl: string):
       const attributeTitle = ($link.attr('title') || '').trim().replace(/\s+/g, ' ');
       const title = cleanLinkTitle(attributeTitle.length > textTitle.length ? attributeTitle : textTitle);
 
-      if (!href || isNoiseLink(title, href)) return;
+      if (!href || isNoiseLink(title, href, baseUrl)) return;
       const link = resolveUrl(baseUrl, href);
       if (!link || seenLinks.has(link)) return;
       seenLinks.add(link);
@@ -544,7 +612,7 @@ function genericExtract($: cheerio.CheerioAPI, source: Source, baseUrl: string):
       const attributeTitle = ($el.attr('title') || '').trim().replace(/\s+/g, ' ');
       const title = cleanLinkTitle(attributeTitle.length > textTitle.length ? attributeTitle : textTitle);
 
-      if (!href || isNoiseLink(title, href)) return;
+      if (!href || isNoiseLink(title, href, baseUrl)) return;
 
       const link = resolveUrl(baseUrl, href);
       if (!link || seenLinks.has(link)) return;
@@ -587,7 +655,7 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
   if (!source.url) return [];
 
   try {
-    const response = await fetchHtml(source.url, {
+    const response = await fetchWithFailover(source.url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
         'Accept': 'text/html,application/xhtml+xml',
@@ -619,7 +687,7 @@ async function fetchHtmlContent(source: Source): Promise<Article[]> {
         ];
       });
     const pageResults = await mapLimit(pageRequests, 2, async (url) => {
-      const pageResponse = await fetchHtml(url, {
+      const pageResponse = await fetchWithFailover(url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
           'Accept': 'text/html,application/xhtml+xml',
@@ -696,7 +764,7 @@ export async function runFetch() {
   console.log(
     `📡 Fetching from ${activeSources.length} active sources` +
       (probeCandidates.length ? ` + ${probeCandidates.length} 半开试探（此前被自动暂停）` : '') +
-      '...\n'
+      ` [出网：${egressVia}]...\n`
   );
 
   let totalArticles = 0;

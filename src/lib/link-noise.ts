@@ -39,13 +39,42 @@ const TITLE_NOISE: readonly RegExp[] = [
   /^(找回账号或密码|找回密码|重置密码|小程序开发文档|扫码登录)$/,
 ];
 
+/**
+ * 跨域的中央时政要闻。
+ *
+ * 政府站首页几乎都挂一个「国务院信息 / 时政要闻」转载块，条目多、链接规整、
+ * 标题长度也合适，通用提取器很容易把它当成正文列表选走——商务部就这么交了
+ * 50 条「习近平同…会谈」，四川省地方金融管理局也交了一半。
+ *
+ * 只在「链接所在域 ≠ 信源所在域」时才拦：万一哪个源本身就是 gov.cn 要闻页，
+ * 不能把它的全部内容判成噪声。
+ */
+const CROSS_HOST_BULLETIN: readonly RegExp[] = [
+  /^https?:\/\/(?:www\.)?gov\.cn\/(?:yaowen|xinwen)\//i,
+];
+
+function hostOf(url: string): string {
+  const matched = /^https?:\/\/([^/?#]+)/i.exec(url || '');
+  return matched ? matched[1].toLowerCase() : '';
+}
+
+function toAbsoluteUrl(link: string, base: string): string {
+  if (/^https?:\/\//i.test(link)) return link;
+  if (!base) return link;
+  try {
+    return new URL(link, base).href;
+  } catch {
+    return link;
+  }
+}
+
 /** 命中任意一条噪声规则（标题或链接）。 */
-export function matchesNoisePattern(title: string, href: string): boolean {
-  return noisePatternSource(title, href) !== null;
+export function matchesNoisePattern(title: string, href: string, sourceUrl?: string): boolean {
+  return noisePatternSource(title, href, sourceUrl) !== null;
 }
 
 /** 命中的那条规则源文本，排查误杀时用得着。 */
-export function noisePatternSource(title: string, href: string): string | null {
+export function noisePatternSource(title: string, href: string, sourceUrl?: string): string | null {
   const text = title || '';
   const link = href || '';
   if (NAV_ONLY_RE.test(text)) return NAV_ONLY_RE.source;
@@ -54,6 +83,15 @@ export function noisePatternSource(title: string, href: string): string | null {
   }
   for (const pattern of HREF_NOISE) {
     if (pattern.test(link)) return pattern.source;
+  }
+  if (sourceUrl) {
+    const sourceHost = hostOf(sourceUrl);
+    const absolute = toAbsoluteUrl(link, sourceUrl);
+    if (sourceHost && hostOf(absolute) && hostOf(absolute) !== sourceHost) {
+      for (const pattern of CROSS_HOST_BULLETIN) {
+        if (pattern.test(absolute)) return pattern.source;
+      }
+    }
   }
   return null;
 }

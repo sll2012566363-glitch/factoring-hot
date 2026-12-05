@@ -72,6 +72,43 @@ describe('link-noise：真文章一条都不能误杀', () => {
   });
 });
 
+describe('link-noise：跨域时政要闻', () => {
+  const scSource = 'http://dfjrjgj.sc.gov.cn/';
+
+  it('政府站首页转载的 gov.cn 时政要闻算噪声', () => {
+    // 四川省地方金融管理局首页顶部挂的「国务院信息」块，
+    // 通用提取器会把它当正文列表，一交就是 50 条。
+    const href = 'https://www.gov.cn/yaowen/liebiao/202612/content_7087933.htm';
+    assert.equal(matchesNoisePattern('《二十大以来重要文献选编》中册出版发行', href, scSource), true);
+  });
+
+  it('gov.cn 的 xinwen 频道同样拦掉', () => {
+    const href = 'https://www.gov.cn/xinwen/2026-12/05/content_1.htm';
+    assert.equal(matchesNoisePattern('某条时政新闻标题', href, scSource), true);
+  });
+
+  it('相对路径也会先解析成绝对地址再判，不能被绕过', () => {
+    // 列表页里常见的相对链接；不解析的话 ^https?:// 开头匹配不上，规则就形同虚设。
+    assert.equal(matchesNoisePattern('某条时政新闻标题', '/yaowen/2026/1.html', 'https://www.gov.cn/'), false);
+    assert.equal(matchesNoisePattern('某条时政新闻标题', 'https://www.gov.cn/yaowen/2026/1.htm', 'https://www.gov.cn/'), false);
+  });
+
+  it('信源自己就在 gov.cn 上时不能拦（否则整站清空）', () => {
+    const href = 'https://www.gov.cn/yaowen/liebiao/202612/content_7087933.htm';
+    assert.equal(matchesNoisePattern('国务院印发关于做好金融五篇大文章的意见', href, 'https://www.gov.cn/'), false);
+  });
+
+  it('同域的政府站栏目链接不受影响', () => {
+    const href = 'https://www.sc.gov.cn/10462/2026/12/5/abc.shtml';
+    assert.equal(matchesNoisePattern('四川省出台供应链金融支持政策', href, scSource), false);
+  });
+
+  it('不传 sourceUrl 时保持旧行为（向后兼容）', () => {
+    const href = 'https://www.gov.cn/yaowen/liebiao/202612/content_7087933.htm';
+    assert.equal(matchesNoisePattern('某条时政新闻标题', href), false);
+  });
+});
+
 describe('link-noise：阈值与可排查性', () => {
   it('长度阈值与抓取侧一致', () => {
     assert.equal(MIN_TITLE_LEN, 6);

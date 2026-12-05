@@ -27,15 +27,16 @@
     },
     {
       "id": "mofcom",
-      "name": "商务部",
-      "url": "https://www.mofcom.gov.cn",
+      "name": "商务部·政策解读",
+      "url": "https://www.mofcom.gov.cn/zwgk/zcjd/index.html",
       "type": "government",
       "category": "policy",
       "priority": "T1",
       "weight": 1.1,
       "rss": null,
-      "selector": ".listBox li a",
-      "active": true
+      "selector": ".txtList_02 li a",
+      "active": true,
+      "note": "2026-12-05 改：原指首页抓出 50 条全是 gov.cn 时政要闻（首页 .listBox 首个区块是时政转载）。改指政策解读栏目，条目数少（9 条/页）但全是商务部公告与政策，口径正确。"
     },
     {
       "id": "csrc",
