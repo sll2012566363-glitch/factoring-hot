@@ -27,7 +27,8 @@
     "report:nov-backfill": "FORCE_REPORT_REBUILD=true node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/backfill-nov-reports.ts",
     "toolbar:backfill": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs src/scripts/backfill-toolbar.ts",
     "db:migrate": "node scripts/db-migrate.mjs",
-    "health": "node scripts/health-check.mjs"
+    "health": "node scripts/health-check.mjs",
+    "sources:probe": "node --env-file-if-exists=.env.local ./node_modules/tsx/dist/cli.mjs scripts/probe-sources.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
