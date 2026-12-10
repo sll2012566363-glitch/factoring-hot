@@ -1,7 +1,8 @@
 # 供应链金融 HOT — 项目交接文档
 
-> 最后更新：2026-08-27  
-> 线上地址：https://factoring-hot.vercel.app  
+> 最后更新：2026-12-10  
+> 线上地址（主站）：https://factoring-hot-news.app.workbuddy.host/?sharecode=TBE5HLSLE2  
+> 镜像：https://factoring-hot.vercel.app （同一份代码，国内解析不稳，详见第十节）  
 > GitHub：https://github.com/sll2012566363-glitch/factoring-hot  
 > Supabase 项目名：baoli（region: ap-southeast-2）
 
@@ -186,7 +187,9 @@ API_KEY=...
 VERCEL_TOKEN=...
 
 # 站点
-NEXT_PUBLIC_SITE_URL=https://factoring-hot.vercel.app
+# 生产主站是 workbuddy 托管域名，不是 vercel。写成 vercel 会让站点生成的
+# canonical / OpenGraph / feed 链接全部指回那个国内打不开的域名。
+NEXT_PUBLIC_SITE_URL=https://factoring-hot-news.app.workbuddy.host
 NEXT_PUBLIC_SITE_NAME=供应链金融 HOT
 ```
 

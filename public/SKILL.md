@@ -22,9 +22,23 @@ resolution, and normative documents.
 
 ## Base URL
 
+有两个入口，同一份代码，按网络环境选：
+
+**生产主站**（国内可达；**每个请求都必须带 `?sharecode=`**，缺了返回 403「链接不完整」）：
+
+```
+https://factoring-hot-news.app.workbuddy.host?sharecode=TBE5HLSLE2
+```
+
+**公开镜像**（无需凭证；但 `vercel.app` 域名在国内可能解析不到）：
+
 ```
 https://factoring-hot.vercel.app
 ```
+
+> 调 API 时把 sharecode 追加到路径之后，而不是替换原查询串，例如：
+> `/api/v1/version?sharecode=TBE5HLSLE2`、`/api/public/items?take=20&sharecode=TBE5HLSLE2`。
+> 不带 sharecode 时主站对所有路径（含 API）一律返回 403，这不是接口故障。
 
 ## API Endpoints
 
@@ -72,7 +86,7 @@ Fetch articles with filtering, search, and cursor pagination.
   "take": 20,
   "nextCursor": "eyJjcmVhdGVkQXQiOi...",
   "hasMore": true,
-  "siteUrl": "https://factoring-hot.vercel.app",
+  "siteUrl": "https://factoring-hot-news.app.workbuddy.host",
   "generatedAt": "2026-07-09T08:00:00Z"
 }
 ```
