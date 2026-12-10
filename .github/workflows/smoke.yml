@@ -13,6 +13,23 @@ jobs:
           BASE="https://factoring-hot.vercel.app"
           FAIL=0
 
+          # 2026-12-10 事故复盘：生产主站是 workbuddy 托管的域名
+          # （src/lib/cloud-config.ts 的 endpoint、agent-config 的 NEXT_PUBLIC_SITE_URL
+          #   默认值都指向它），而下面这套页面/接口检查测的是 vercel 镜像。
+          # 那天主站早上 502、后来 403「链接不完整」，smoke 却始终全绿——因为从头到尾
+          # 都没碰过主站。镜像再绿也不能代表主站活着，这里补上。
+          #
+          # 主站必须带 sharecode 才能访问，缺了返回 403「链接不完整」（这是链接不完整，
+          # 不是站点故障）。sharecode 变更时要同步改这里。
+          PROD="https://factoring-hot-news.app.workbuddy.host"
+          SHARE="TBE5HLSLE2"
+          echo "--- 生产主站可达性（workbuddy 托管） ---"
+          for path in "" /all /topics /api/v1/version; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 40 "$PROD$path?sharecode=$SHARE")
+            echo "主站$path  状态=$code"
+            [ "$code" = "200" ] || FAIL=1
+          done
+
           # 站点是"发布物"：任何页面都不该出现编辑部流程状态或未渲染的模板
           BANNED='待复核|待终审|待[ ]?AI[ ]?评估|\{\{data\.'
 
