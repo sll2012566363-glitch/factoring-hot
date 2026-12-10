@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 > 每天 18:00 出日报、每周日 18:00 出周报、每月最后一天 18:00 出月报。匿名只读，无需注册与 API Key。
 > 读接口默认 60 次/分钟/IP；持有站点签发的 API Key 可提到 600 次/分钟并按 key 单独计数（可选，非必需）。
 
-- 版本：${API_VERSION}（schemaVersion 1）
+- 版本：${API_VERSION}（schemaVersion 1）· 口径更新：2026-12-10
 - 接口前缀：${link(origin, '/api/v1')}
 - 注意：云托管主站每个请求都要带 ?sharecode=（缺了网关直接 403）。下文所有地址都已带好，直接复制即可；
   自己拼地址时把 sharecode 加在问号后面，不要加在路径中间。

@@ -353,6 +353,39 @@ done
 
 全部 `200` 才算恢复。正常体量参考：`/` ≈ 268 KB、`/topics` ≈ 96 KB、`/feed.xml` ≈ 47 KB。
 
+#### 第三步半：改完代码重新部署时，先读这条（2026-12-10 踩过）
+
+沙箱工作区是**累加**的：重新部署只做「解压覆盖」，**不会删掉本地已删除的文件**。
+所以如果你删了一个文件（哪怕是删 `loading.tsx` 这种纯结构文件），它会一直赖在沙箱里，
+每次构建都把它编进去，表现是「本地对、线上错」，而且改多少次都没用。
+
+同理，`installCmd` 里的 `rm -rf .next` 在复用沙箱中不一定生效；用 `mv` 更稳：
+
+```jsonc
+"installCmd": "mv .next /tmp/next-stale 2>/dev/null; npm ci && npm run build"
+```
+
+删除文件的那一次部署，必须把删除动作写进 `installCmd` 显式清掉（用 `mv` 绕开删除保护）：
+
+```jsonc
+"installCmd": "mv src/app/loading.tsx /tmp/gone-root 2>/dev/null; mv 'src/app/article/[id]/loading.tsx' /tmp/gone-article 2>/dev/null; mv .next /tmp/next-stale 2>/dev/null; npm ci && npm run build"
+```
+
+判断「这次真的重新构建了吗」的土办法：在要改的产物里放一个可读标记（例如 llms.txt 的
+版本行），部署后 `curl` 一次看标记在不在。**在 = 构建跑过了，问题出在源码树里还留着旧文件；
+不在 = 构建没跑，问题出在 installCmd。**
+
+还有一个坑：本地用 `git reset --mixed origin/main` 对齐远程后，**索引里会把已经删除的文件
+重新列出来**（磁盘上没有、`git ls-files` 里却有）。如果部署器按索引取文件清单，这两个文件
+会被旧 blob 复活。核对办法：
+
+```bash
+ls src/app/loading.tsx 2>&1            # 磁盘：不存在
+git ls-files | grep loading.tsx        # 索引：不该出现在这里
+```
+
+对齐远程请用 `git reset --hard origin/main`（前提是改动已经推上去了），不要用 `--mixed`。
+
 ### 10.3 为什么不做自动保活
 
 考虑过用 GitHub Actions 定时 ping 主站防休眠，**不采用**，两个原因：
@@ -430,6 +463,21 @@ done
 ---
 
 ## 十三、关键设计决策记录
+
+### 13.0 三条硬约束（2026-12-10 全站排查后新增）
+
+1. **不要在 `src/app/`（根级）或会调用 `notFound()` 的 segment 下放 `loading.tsx`。**
+   loading 边界会让 Next 先刷响应头再渲染主体，`notFound()` 落空，全站 404 变成
+   「200 + 页面不存在」的软 404。复现：
+   `curl -s -o /dev/null -w '%{http_code}' /article/00000000-0000-0000-0000-000000000000`
+   —— 200 就是错了。
+2. **凡是写给外部去打开的完整地址，一律用 `link(origin, path)` 拼**（`src/lib/agent-config.ts`）。
+   云托管网关要求每个请求带 `?sharecode=`，爬虫和 Agent 不存 cookie，漏码就是 403 墙。
+   唯一例外：OpenAPI 的 `servers.url` 不能带码（客户端会拼坏路径），改为声明 `sharecode` 参数。
+3. **列表页的取数口径必须与文章详情页一致**：`pre_filtered=true` + `status='selected'` +
+   `is_selected=true` + `content_quality='full'`。少任何一条，列表就会摆出点进去 404 的条目，
+   或者把待复核的内部队列泄漏到前台。聚类表 `topic_clusters` 尤其容易漏——它是在**全部**
+   预筛文章上跑的，里面混着大量 pending。
 
 1. **为什么用 server-side API routes 而不是 client-side Supabase** — Vercel 构建时如果 NEXT_PUBLIC_* 环境变量未设置，client-side Supabase 会静默失败。改用 server-side API routes 更可靠。
 
