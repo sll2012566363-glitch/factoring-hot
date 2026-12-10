@@ -233,7 +233,12 @@ jobs:
           [ "$c304" = "304" ] || FAIL=1
 
           echo "--- Skill 安装包 ---"
-          for path in /factoring-skill/SKILL.md /factoring-skill/README.md /factoring-skill/install.sh; do
+          # 2026-12-10 修：原来检查 /factoring-skill/install.sh，但真实路由是
+          # /factoring-skill/install（src/app/factoring-skill/install/route.ts），
+          # 而且 README 里给的安装命令也是 `curl .../factoring-skill/install`。
+          # 这个 .sh 后缀是检查清单自己写错了，害得整轮 smoke 每次都以 exit 1 收场，
+          # 看起来像「站点挂了」，实际三个文件里有两个是 200。
+          for path in /factoring-skill/SKILL.md /factoring-skill/README.md /factoring-skill/install; do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$BASE$path")
             echo "$path  状态=$code"
             [ "$code" = "200" ] || FAIL=1
