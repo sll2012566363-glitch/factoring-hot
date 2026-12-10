@@ -1,9 +1,14 @@
 # Supply Chain Finance HOT - 后端完整部署指南
 
+> ⚠️ 本文只覆盖**后端**（Supabase、数据管道、GitHub Actions）。
+> 生产域名、托管拓扑（主站 = WorkBuddy 沙箱，Vercel 只是镜像）、站点掉线恢复流程
+> 见 **HANDOVER.md 第十节**。别按本文去猜域名——2026-12-10 就是因为只盯着 Vercel，
+> 主站挂了三天没人发现。
+
 ## 🎯 项目状态
 
 ✅ **已完成：**
-1. 完整项目结构（Next.js 14 + TypeScript + Tailwind + Supabase）
+1. 完整项目结构（Next.js 16 + TypeScript + Tailwind + Supabase）
 2. 7张数据库表（sources/articles/events/daily/weekly/monthly/archives）
 3. 静态 HTML 演示页面（日报/周报/月刊/往期，按你的月刊结构设计）
 4. 核心脚本（fetch/score/generate/init）
