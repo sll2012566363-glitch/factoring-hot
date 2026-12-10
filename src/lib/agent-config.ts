@@ -12,6 +12,48 @@ export const DEFAULT_ORIGIN =
   process.env.NEXT_PUBLIC_SITE_URL || 'https://factoring-hot-news.app.workbuddy.host';
 
 /**
+ * 云托管分享码。
+ *
+ * 云托管站点的对外访问是**分享制**：每个请求都必须带 `?sharecode=...`，
+ * 否则网关直接回「链接不完整」403，连 robots.txt / sitemap.xml 也不例外。
+ * 浏览器第一次带码访问后网关会种一个 30 天的 `__wb_rsc` cookie，后续同会话免码；
+ * 但爬虫、curl、Agent 的 HTTP 客户端通常不存 cookie——对它们来说每一跳都是新会话。
+ *
+ * 所以凡是「写出去给人或机器去打开」的**完整地址**，一律要带码。不带码的地址
+ * 在搜索引擎、社交卡片、Agent 眼里就是 403 墙。
+ */
+export const SHARE_CODE = process.env.NEXT_PUBLIC_SHARE_CODE || 'TBE5HLSLE2';
+
+/** 需要过分享码网关的域名。Vercel 镜像与其他自建域名不加码（它们本来就不校验）。 */
+const GATED_HOST = /\.app\.workbuddy\.host$/i;
+
+/**
+ * 把 (origin, 路径) 拼成对外的完整地址；受网关保护的域名自动补 sharecode。
+ *
+ * 已带查询串的路径（如 `/report?date=2026-12-09`）追加 `&sharecode=`，
+ * 不会拼出两个问号。非受保护域名原样返回，本地开发与 Vercel 镜像行为不变。
+ */
+export function link(origin: string, path = '/'): string {
+  const base = origin.replace(/\/+$/, '');
+  // 纯锚点（#xxx）不该带查询串，否则锚点会失效——在补斜杠之前就要判掉，
+  // 否则 '#main' 会被归一成 '/#main'，判不出来。
+  if (path.startsWith('#')) return `${base}${path}`;
+  const rest = path === '' ? '/' : path.startsWith('/') ? path : `/${path}`;
+  if (!SHARE_CODE) return `${base}${rest}`;
+
+  let host = '';
+  try {
+    host = new URL(base).hostname;
+  } catch {
+    return `${base}${rest}`;
+  }
+  if (!GATED_HOST.test(host)) return `${base}${rest}`;
+
+  const sep = rest.includes('?') ? '&' : '?';
+  return `${base}${rest}${sep}sharecode=${encodeURIComponent(SHARE_CODE)}`;
+}
+
+/**
  * 只在本机/容器内部才成立的 host。云托管网关转发时不透传 Host，
  * 于是服务端看到的就是 127.0.0.1:3000——这个地址绝不能写进对外文档。
  */

@@ -10,6 +10,7 @@ import {
 } from '@/lib/public-api-utils';
 import { assessContentQuality } from '@/lib/content-quality';
 import { cleanDisplayTitle } from '@/lib/display-title';
+import { link } from '@/lib/agent-config';
 
 const MAX_TAKE = 100;
 const DEFAULT_TAKE = 20;
@@ -31,7 +32,7 @@ function toPublicItem(a: any, quality: ReturnType<typeof assessContentQuality>, 
     // url 是原文地址；permalink 是站内阅读页——引用时优先给 permalink，
     // 原文失效了站内还有留档。
     url: a.link,
-    permalink: `${origin}/article/${a.id}`,
+    permalink: `${link(origin, '/article/${a.id}')}`,
     source: a.source_name,
     sourceId: a.source_id,
     publishedAt: a.pub_date,

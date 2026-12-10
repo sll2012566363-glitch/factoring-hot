@@ -10,6 +10,7 @@ import {
   MCP_TOOLS,
   RSS_FEEDS,
   V1_ENDPOINTS,
+  link,
 } from '@/lib/agent-config';
 
 type TabKey = 'skill' | 'mcp' | 'rss' | 'api';
@@ -78,26 +79,26 @@ export default function AgentTabs({ origin }: { origin: string }) {
   const [tab, setTab] = useState<TabKey>('skill');
 
   const skillPrompt =
-    `请安装「供应链金融 HOT」Skill：${origin}/factoring-skill/README.md\n`
-    + `装完在你平时执行命令的环境里请求一次 ${origin}/api/v1/version；连不上的话，告诉我要怎么给你开联网。\n`
+    `请安装「供应链金融 HOT」Skill：${link(origin, '/factoring-skill/README.md')}\n`
+    + `装完在你平时执行命令的环境里请求一次 ${link(origin, '/api/v1/version')}；连不上的话，告诉我要怎么给你开联网。\n`
     + `装完告诉我是否需要开启新会话。`;
 
-  const claudeMcpCmd = `claude mcp add --transport http factoring-hot '${origin}/api/mcp'`;
-  const codexMcpCmd = `codex mcp add factoring-hot --url ${origin}/api/mcp`;
+  const claudeMcpCmd = `claude mcp add --transport http factoring-hot '${link(origin, '/api/mcp')}'`;
+  const codexMcpCmd = `codex mcp add factoring-hot --url ${link(origin, '/api/mcp')}`;
   const mcpJson = `{
   "mcpServers": {
     "factoring-hot": {
       "type": "http",
-      "url": "${origin}/api/mcp"
+      "url": "${link(origin, '/api/mcp')}"
     }
   }
 }`;
-  const firstRequest = `curl --compressed '${origin}/api/v1/items?mode=selected&window=24h&limit=20'`;
+  const firstRequest = `curl --compressed '${link(origin, '/api/v1/items?mode=selected&window=24h&limit=20')}'`;
   const etagRequest =
     `# 第一次：保存响应头里的 ETag\n`
-    + `curl -i '${origin}/api/v1/items?mode=selected&window=24h&limit=20'\n`
+    + `curl -i '${link(origin, '/api/v1/items?mode=selected&window=24h&limit=20')}'\n`
     + `# 之后带上 If-None-Match；返回 304 就是没变化\n`
-    + `curl -i -H 'If-None-Match: <上次的 ETag>' '${origin}/api/v1/items?mode=selected&window=24h&limit=20'`;
+    + `curl -i -H 'If-None-Match: <上次的 ETag>' '${link(origin, '/api/v1/items?mode=selected&window=24h&limit=20')}'`;
 
   return (
     <>
@@ -152,11 +153,11 @@ export default function AgentTabs({ origin }: { origin: string }) {
           <h3 className="agent-subtitle">用命令行安装</h3>
           <CodeBlock
             caption="通用 Agent Skills 目录（Codex、Gemini CLI、GitHub Copilot、OpenCode 共用）"
-            code={`bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents`}
+            code={`bash <(curl -fsSL ${link(origin, '/factoring-skill/install')}) --target agents`}
           />
           <CodeBlock
             caption="Claude Code"
-            code={`bash <(curl -fsSL ${origin}/factoring-skill/install) --target claude`}
+            code={`bash <(curl -fsSL ${link(origin, '/factoring-skill/install')}) --target claude`}
           />
           <p className="agent-note">
             通用目录是 <code>~/.agents/skills/factoring-hot</code>，装一次就能被多个 Agent 发现；
@@ -200,7 +201,7 @@ export default function AgentTabs({ origin }: { origin: string }) {
           </div>
 
           <div className="agent-step-title">1　复制服务地址</div>
-          <UrlRow url={`${origin}/api/mcp`} />
+          <UrlRow url={`${link(origin, '/api/mcp')}`} />
 
           <div className="agent-step-title">2　加到你的客户端</div>
           <CodeBlock caption="Claude Code" code={claudeMcpCmd} />
@@ -276,7 +277,7 @@ export default function AgentTabs({ origin }: { origin: string }) {
               <UrlRow
                 key={feed.path}
                 name={feed.name}
-                url={`${origin}${feed.path}`}
+                url={`${link(origin, feed.path)}`}
                 note={feed.desc}
               />
             ))}

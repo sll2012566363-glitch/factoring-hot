@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { DEFAULT_ORIGIN } from '@/lib/agent-config';
+import { DEFAULT_ORIGIN, link } from '@/lib/agent-config';
 
 /**
  * 爬虫策略。
@@ -18,7 +18,9 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ['/admin', '/api/admin/', '/api/cron/', '/account', '/login', '/feedback'],
       },
     ],
-    sitemap: `${DEFAULT_ORIGIN}/sitemap.xml`,
+    // sitemap 的地址必须带分享码：爬虫第一次来没有 cookie，
+    // 不带码的 /sitemap.xml 在云托管域名上是 403，等于整份站点地图抓不到。
+    sitemap: link(DEFAULT_ORIGIN, '/sitemap.xml'),
     host: DEFAULT_ORIGIN,
   };
 }

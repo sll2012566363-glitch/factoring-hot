@@ -144,10 +144,15 @@ export default async function TopicsPage() {
   if (wantedIds.length === 0) {
     hotClusters.forEach(cluster => relatedByCluster.set(cluster.id, []));
   } else {
+    // 只按 content_quality 筛不够：related_article_ids 里同样混着待复核（pending）
+    // 和未入选的文章，点进详情页就是 404。这里补齐与详情页一致的对外口径。
     const { data: relatedRows } = await supabase
       .from('articles')
       .select('id, title, source_name, score')
       .in('id', wantedIds)
+      .eq('pre_filtered', true)
+      .eq('status', 'selected')
+      .eq('is_selected', true)
       .eq('content_quality', 'full');
     const byId = new Map(
       ((relatedRows as RelatedArticle[] | null) || []).map(row => [row.id, row])

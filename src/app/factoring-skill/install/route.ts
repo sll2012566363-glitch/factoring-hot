@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { originFromHeaders } from '@/lib/agent-config';
+import { link, originFromHeaders } from '@/lib/agent-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +15,8 @@ export async function GET(request: NextRequest) {
   const script = `#!/usr/bin/env bash
 # 供应链金融 HOT Skill 安装器
 # 用法：
-#   bash <(curl -fsSL ${origin}/factoring-skill/install) --target agents
-#   bash <(curl -fsSL ${origin}/factoring-skill/install) --target claude
+#   bash <(curl -fsSL ${link(origin, '/factoring-skill/install')}) --target agents
+#   bash <(curl -fsSL ${link(origin, '/factoring-skill/install')}) --target claude
 set -euo pipefail
 
 ORIGIN="${origin}"
@@ -78,7 +78,7 @@ mkdir -p "$DIR"
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 
-if ! curl -fsSL "$ORIGIN/factoring-skill/SKILL.md" -o "$TMP"; then
+if ! curl -fsSL "${link(origin, '/factoring-skill/SKILL.md')}" -o "$TMP"; then
   echo "错误: 下载 SKILL.md 失败，请检查网络或稍后重试" >&2
   exit 1
 fi

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { API_VERSION, CATEGORIES, originFromHeaders } from '@/lib/agent-config';
+import { API_VERSION, CATEGORIES, originFromHeaders, link } from '@/lib/agent-config';
 import { rateLimitFor } from '@/lib/public-api-utils';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +19,7 @@ description: >
   查询保理（factoring）与供应链金融行业资讯。当用户问保理、供应链金融、应收账款、
   融资租赁、商业保理公司监管、保理纠纷、ABS/供应链票据等行业的新闻、政策、热点、
   日报周报时使用。也适用于"最近有什么新消息""现在最热的是什么""给我今天的日报"
-  这类泛问。数据来自 ${origin}。
+  这类泛问。数据来自 ${link(origin, '')}。
 version: ${API_VERSION}
 ---
 
@@ -34,21 +34,21 @@ version: ${API_VERSION}
 
 | 用户在问 | 调用 |
 | --- | --- |
-| 最近发生了什么 / 最新消息 | \`${origin}/api/v1/items?mode=selected&window=24h&limit=20\` |
+| 最近发生了什么 / 最新消息 | \`${link(origin, '/api/v1/items?mode=selected&window=24h&limit=20')}\` |
 | 更宽的时间范围 | 把 \`window\` 换成 \`7d\` |
-| 某个关键词 | \`${origin}/api/v1/items?q=<关键词>&window=7d&limit=20\` |
-| 现在最热的事 | \`${origin}/api/v1/hot-topics?limit=10\` |
-| 今天的日报 | \`${origin}/api/v1/dailies/latest\` |
-| 某一期日报 | \`${origin}/api/v1/dailies/{YYYY-MM-DD}\` |
-| 这周的大事 | \`${origin}/api/v1/weeklies/latest\` |
-| 这月的大事 | \`${origin}/api/v1/monthlies/latest\` |
-| 单篇文章详情 | \`${origin}/api/v1/items?...\` 里的 \`id\` → 站内 \`/article/{id}\` |
+| 某个关键词 | \`${link(origin, '/api/v1/items?q=<关键词>&window=7d&limit=20')}\` |
+| 现在最热的事 | \`${link(origin, '/api/v1/hot-topics?limit=10')}\` |
+| 今天的日报 | \`${link(origin, '/api/v1/dailies/latest')}\` |
+| 某一期日报 | \`${link(origin, '/api/v1/dailies/{YYYY-MM-DD}')}\` |
+| 这周的大事 | \`${link(origin, '/api/v1/weeklies/latest')}\` |
+| 这月的大事 | \`${link(origin, '/api/v1/monthlies/latest')}\` |
+| 单篇文章详情 | \`${link(origin, '/api/v1/items?...')}\` 里的 \`id\` → 站内 \`/article/{id}\` |
 
 栏目过滤（\`category\` 参数）：
 ${CATEGORIES.map(c => `- \`${c.id}\`：${c.name}——${c.desc}`).join('\n')}
 
-完整说明（含参数、字段、错误码）读 \`${origin}/api/v1/agent\`；
-机器可读的接口定义在 \`${origin}/openapi-v1.json\`。
+完整说明（含参数、字段、错误码）读 \`${link(origin, '/api/v1/agent')}\`；
+机器可读的接口定义在 \`${link(origin, '/openapi-v1.json')}\`。
 
 ## 回答时怎么写
 
@@ -71,7 +71,7 @@ ${CATEGORIES.map(c => `- \`${c.id}\`：${c.name}——${c.desc}`).join('\n')}
 
 ## 也可以走 MCP
 
-如果宿主客户端支持远程 MCP，直接连 \`${origin}/api/mcp\`，工具与上面的接口一一对应，
+如果宿主客户端支持远程 MCP，直接连 \`${link(origin, '/api/mcp')}\`，工具与上面的接口一一对应，
 无需安装本 Skill。
 `;
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { API_VERSION, CATEGORIES, SITE_NAME, originFromHeaders } from '@/lib/agent-config';
+import { API_VERSION, CATEGORIES, SITE_NAME, originFromHeaders, link } from '@/lib/agent-config';
 import { rateLimitFor } from '@/lib/public-api-utils';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +69,14 @@ export async function GET(request: NextRequest) {
     },
   };
 
+  const sharecodeParam = {
+    name: 'sharecode',
+    in: 'query',
+    required: false,
+    schema: { type: 'string' },
+    description: '云托管访问控制码。访问 factoring-hot-news.app.workbuddy.host 时必填（缺了网关直接 403），Vercel 镜像可省略。',
+  };
+
   const etagParam = {
     name: 'If-None-Match',
     in: 'header',
@@ -87,7 +95,14 @@ export async function GET(request: NextRequest) {
         + '标题与摘要为对原文的整理，引用前请用 url 回原文核对。',
       license: { name: '内容版权归原作者与信源所有' },
     },
-    servers: [{ url: `${origin}/api/v1` }],
+    // 不把 sharecode 拼进 servers.url：OpenAPI 客户端会把路径追加到 url 后面，
+    // `...?sharecode=X/items` 是坏地址。改成声明成 query 参数，代码生成器自己会带上。
+    servers: [
+      {
+        url: `${origin}/api/v1`,
+        description: '云托管主站。访问该域名时每个请求都要带 ?sharecode=（见各处参数的 sharecode 项）；Vercel 镜像不需要。',
+      },
+    ],
     tags: [
       { name: '资讯' },
       { name: '热点' },
@@ -209,6 +224,15 @@ export async function GET(request: NextRequest) {
       },
     },
   };
+
+  // 所有 operation 都补一条 sharecode 参数，避免代码生成器生成的客户端一律 403。
+  for (const item of Object.values(spec.paths as Record<string, Record<string, any>>)) {
+    for (const method of ['get', 'post', 'put', 'delete', 'patch']) {
+      const op = item[method];
+      if (!op) continue;
+      op.parameters = Array.isArray(op.parameters) ? [...op.parameters, sharecodeParam] : [sharecodeParam];
+    }
+  }
 
   return new NextResponse(JSON.stringify(spec, null, 2), {
     status: 200,

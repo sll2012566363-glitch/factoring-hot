@@ -65,6 +65,7 @@ export function checkETagMatch(request: NextRequest, etag: string): NextResponse
 // 限流器本体搬去了 src/lib/rate-limit.ts：那个模块不碰数据库客户端，
 // 可以在 Node 里直接跑测试；这里只做再导出，让既有调用方不必改 import。
 import { rateLimitFor } from './rate-limit';
+import { link } from '@/lib/agent-config';
 export { checkRateLimit } from './rate-limit';
 export { rateLimitFor };
 
@@ -208,7 +209,8 @@ export function siteOrigin(request: NextRequest): string {
 
 /** 站内阅读页地址。feed 条目一律指这里，原文链接放进摘要。 */
 export function articlePermalink(origin: string, id: string): string {
-  return `${origin}/article/${id}`;
+  // 云托管域名需要分享码才能打开，用 link() 统一补上。
+  return link(origin, `/article/${id}`);
 }
 
 /** 摘要块：正文摘要 + 原文链接（阅读器里可直接点出去）。 */

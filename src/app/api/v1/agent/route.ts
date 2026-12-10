@@ -8,6 +8,7 @@ import {
   MCP_TOOLS,
   SITE_NAME,
   originFromHeaders,
+  link,
 } from '@/lib/agent-config';
 
 export const dynamic = 'force-dynamic';
@@ -36,8 +37,9 @@ export async function GET(request: NextRequest) {
   const body = `# ${SITE_NAME} · Agent 使用说明
 
 版本 ${API_VERSION} · 匿名只读 · 无需注册 · 无需 API Key
-站点：${origin}
-接口前缀：${origin}/api/v1
+站点：${link(origin, '')}
+接口前缀：${link(origin, '/api/v1')}
+说明：云托管主站每个请求都要带 ?sharecode=（下文示例都是完整地址，直接复制即可）。
 
 > 读接口一直可以匿名调用，不需要任何凭据。若调用量较大，可向站点管理员申请一把 API Key：
 > 带上它之后按 key 单独计数、额度更高（默认 600 次/分钟），不再与同 IP 的其他调用方挤同一份额度。
@@ -53,13 +55,13 @@ export async function GET(request: NextRequest) {
 ## 最小可用路径
 
 1. 「最近发生了什么」：
-   \`GET ${origin}/api/v1/items?mode=selected&window=24h&limit=20\`
+   \`GET ${link(origin, '/api/v1/items?mode=selected&window=24h&limit=20')}\`
 2. 「现在最热的事」：
-   \`GET ${origin}/api/v1/hot-topics?limit=10\`
+   \`GET ${link(origin, '/api/v1/hot-topics?limit=10')}\`
 3. 「今天的日报」：
-   \`GET ${origin}/api/v1/dailies/latest\`
+   \`GET ${link(origin, '/api/v1/dailies/latest')}\`
 4. 「这周 / 这月的大事」：
-   \`GET ${origin}/api/v1/weeklies/latest\` · \`GET ${origin}/api/v1/monthlies/latest\`
+   \`GET ${link(origin, '/api/v1/weeklies/latest')}\` · \`GET ${link(origin, '/api/v1/monthlies/latest')}\`
 
 ## 接口
 
@@ -115,7 +117,7 @@ ${errorTable}
 ## 也可以走 MCP
 
 支持远程 MCP 的客户端（Claude 桌面版、Cursor、Cherry Studio 等）填
-\`${origin}/api/mcp\` 即可，工具与上面的接口一一对应：
+\`${link(origin, '/api/mcp')}\` 即可，工具与上面的接口一一对应：
 
 | 工具 | 能做什么 |
 | --- | --- |

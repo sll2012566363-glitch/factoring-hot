@@ -35,22 +35,48 @@ export async function GET(request: NextRequest) {
 
   // cluster_date is the clustering job date, not the article publication date.
   // Query primary articles too so this endpoint never labels old content as hot.
+  //
+  // 2026-12-10 改：原来写 `.limit(take * 3)`，也就是「先按 source_count 取 take*3 条，
+  // 再在应用层筛掉主文章过期/未入选的」。问题是高 source_count 的老簇会长期占住头部，
+  // 于是 take 越小、取回的窗口越窄，命中率越低——实测 ?limit=3 返回 0 条，
+  // 而同一时刻默认参数（take=10）返回 1 条、days=30 返回 6 条，完全是取样窗口的假象。
+  // 现在改成：多信源条件（source_count >= 2）下推到库里，簇总量很小
+  // （近 7 天 638 行、近 30 天 699 行），取满 1000 行在内存里筛，limit 只负责截断输出。
+  const CLUSTER_POOL = 1000;
   const { data: rawClusters, error } = await adminClient
     .from('topic_clusters')
     .select('*')
     .gte('cluster_date', sinceDateStr)
+    .gte('source_count', 2)
     .order('source_count', { ascending: false })
     .order('max_score', { ascending: false })
-    .limit(take * 3);
+    .limit(CLUSTER_POOL);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  // ids 可能到上千个，一次性塞进 `in()` 会把 URL 撑到几十 KB（PostgREST 走 GET，
+  // 网关上直接 414），所以分批查。
   const primaryIds = (rawClusters || []).map((cluster: any) => cluster.primary_article_id);
-  const { data: primaryArticles, error: primaryError } = primaryIds.length
-    ? await adminClient.from('articles').select('id, pub_date').in('id', primaryIds).gte('pub_date', sinceDate.toISOString()).eq('pre_filtered', true).eq('status', 'selected').eq('is_selected', true)
-    : { data: [], error: null };
+  const primaryArticles: any[] = [];
+  let primaryError: { message: string } | null = null;
+  for (let i = 0; i < primaryIds.length; i += 100) {
+    const chunk = primaryIds.slice(i, i + 100);
+    const { data, error: chunkError } = await adminClient
+      .from('articles')
+      .select('id, pub_date')
+      .in('id', chunk)
+      .gte('pub_date', sinceDate.toISOString())
+      .eq('pre_filtered', true)
+      .eq('status', 'selected')
+      .eq('is_selected', true);
+    if (chunkError) {
+      primaryError = chunkError;
+      break;
+    }
+    primaryArticles.push(...(data || []));
+  }
 
   if (primaryError) return NextResponse.json({ error: primaryError.message }, { status: 500 });
 

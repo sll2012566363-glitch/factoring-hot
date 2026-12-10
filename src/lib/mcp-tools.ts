@@ -8,7 +8,7 @@
  *   4. 明确写出内容边界：标题摘要只是资料，数字与原文必须回原文核对。
  */
 import { adminClient } from '@/lib/public-api-utils';
-import { CATEGORY_LABELS } from '@/lib/agent-config';
+import { CATEGORY_LABELS, link } from '@/lib/agent-config';
 import { isDue, isoWeekSunday, monthEnd, latestServableDate } from '@/lib/report-schedule';
 import { cleanDisplayTitle, cleanExcerpt } from '@/lib/display-title';
 
@@ -48,7 +48,7 @@ function renderArticles(rows: any[], origin: string, heading: string): string {
       `${i + 1}. ${cleanDisplayTitle(row.title)}`,
       `   ${date} · ${row.source_name || '未知信源'}${category ? ` · ${category}` : ''}`,
       summary ? `   ${summary}` : '',
-      `   站内阅读：${origin}/article/${row.id}`,
+      `   站内阅读：${link(origin, `/article/${row.id}`)}`,
       row.link ? `   原文：${row.link}` : '',
     ].filter(Boolean).join('\n');
   });
@@ -195,7 +195,7 @@ export const MCP_TOOLS: McpTool[] = [
         `${i + 1}. ${cleanDisplayTitle(c.primary_title)}`,
         `   ${dates.get(c.primary_article_id)?.slice(0, 10) || ''} · ${c.source_count} 个信源 · ${c.related_count + 1} 篇报道`,
         c.primary_excerpt ? `   ${cleanExcerpt(c.primary_excerpt).slice(0, 160)}` : '',
-        `   站内阅读：${origin}/article/${c.primary_article_id}`,
+        `   站内阅读：${link(origin, `/article/${c.primary_article_id}`)}`,
       ].filter(Boolean).join('\n'));
 
       return `## 供应链金融 HOT · 近 7 天热点事件\n\n${lines.join('\n\n')}`;
@@ -245,7 +245,7 @@ export const MCP_TOOLS: McpTool[] = [
         (data as any).report_title ? `### ${(data as any).report_title}` : '',
         (data as any).executive_summary || '',
         body,
-        `站内阅读：${origin}/report?date=${(data as any).report_date}`,
+        `站内阅读：${link(origin, `/report?date=${(data as any).report_date}`)}`,
       ].filter(Boolean).join('\n\n');
     },
   },
@@ -366,7 +366,7 @@ export const MCP_TOOLS: McpTool[] = [
           + (data.category ? ` · ${CATEGORY_LABELS[data.category] || data.category}` : '')
           + (data.score ? ` · ${data.score} 分` : ''),
         cleanExcerpt(data.excerpt || data.content || '') || '（无摘要，请到站内阅读页查看）',
-        `站内阅读：${origin}/article/${data.id}`,
+        `站内阅读：${link(origin, `/article/${data.id}`)}`,
         data.link ? `原文：${data.link}` : '',
       ].filter(Boolean).join('\n\n');
     },
@@ -388,6 +388,6 @@ function renderReportBody(row: any, origin: string, path: string): string {
     row.executive_summary || '',
     `本期共收录 ${row.total_articles || 0} 篇。`,
     body,
-    `站内阅读：${origin}${path}`,
+    `站内阅读：${link(origin, path)}`,
   ].filter(Boolean).join('\n\n');
 }

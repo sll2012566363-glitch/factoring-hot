@@ -7,6 +7,7 @@ import {
   MCP_TOOLS,
   SITE_NAME,
   originFromHeaders,
+  link,
 } from '@/lib/agent-config';
 import { checkRateLimit, rateLimitFor } from '@/lib/public-api-utils';
 
@@ -32,9 +33,9 @@ export async function GET(request: NextRequest) {
         anonymous: true,
         requiresKey: false,
         siteUrl: origin,
-        agentDoc: `${origin}/api/v1/agent`,
-        llmsTxt: `${origin}/llms.txt`,
-        openapi: `${origin}/openapi-v1.json`,
+        agentDoc: `${link(origin, '/api/v1/agent')}`,
+        llmsTxt: `${link(origin, '/llms.txt')}`,
+        openapi: `${link(origin, '/openapi-v1.json')}`,
         endpoints: V1_ENDPOINTS.map(e => ({
           path: e.path,
           group: e.group,

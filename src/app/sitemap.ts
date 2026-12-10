@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { DEFAULT_ORIGIN } from '@/lib/agent-config';
+import { DEFAULT_ORIGIN, link } from '@/lib/agent-config';
 import { supabaseAdmin } from '@/lib/supabase';
 
 /**
@@ -23,14 +23,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
 
   const staticPages: MetadataRoute.Sitemap = [
-    { url: `${DEFAULT_ORIGIN}/`, lastModified: now, changeFrequency: 'hourly', priority: 1 },
-    { url: `${DEFAULT_ORIGIN}/all`, lastModified: now, changeFrequency: 'hourly', priority: 0.9 },
-    { url: `${DEFAULT_ORIGIN}/topics`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
-    { url: `${DEFAULT_ORIGIN}/regions`, lastModified: now, changeFrequency: 'daily', priority: 0.7 },
-    { url: `${DEFAULT_ORIGIN}/report`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
-    { url: `${DEFAULT_ORIGIN}/report/weekly`, lastModified: now, changeFrequency: 'weekly', priority: 0.6 },
-    { url: `${DEFAULT_ORIGIN}/report/monthly`, lastModified: now, changeFrequency: 'monthly', priority: 0.6 },
-    { url: `${DEFAULT_ORIGIN}/about`, lastModified: now, changeFrequency: 'monthly', priority: 0.4 },
+    { url: link(DEFAULT_ORIGIN, '/'), lastModified: now, changeFrequency: 'hourly', priority: 1 },
+    { url: link(DEFAULT_ORIGIN, '/all'), lastModified: now, changeFrequency: 'hourly', priority: 0.9 },
+    { url: link(DEFAULT_ORIGIN, '/topics'), lastModified: now, changeFrequency: 'daily', priority: 0.8 },
+    { url: link(DEFAULT_ORIGIN, '/regions'), lastModified: now, changeFrequency: 'daily', priority: 0.7 },
+    { url: link(DEFAULT_ORIGIN, '/report'), lastModified: now, changeFrequency: 'daily', priority: 0.8 },
+    { url: link(DEFAULT_ORIGIN, '/report/weekly'), lastModified: now, changeFrequency: 'weekly', priority: 0.6 },
+    { url: link(DEFAULT_ORIGIN, '/report/monthly'), lastModified: now, changeFrequency: 'monthly', priority: 0.6 },
+    { url: link(DEFAULT_ORIGIN, '/about'), lastModified: now, changeFrequency: 'monthly', priority: 0.4 },
   ];
 
   let articles: MetadataRoute.Sitemap = [];
@@ -46,7 +46,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .limit(MAX_ARTICLES);
 
     articles = (data ?? []).map((row) => ({
-      url: `${DEFAULT_ORIGIN}/article/${row.id}`,
+      url: link(DEFAULT_ORIGIN, '/article/${row.id}'),
       lastModified: new Date(row.updated_at || row.created_at),
       changeFrequency: 'weekly' as const,
       priority: 0.7,

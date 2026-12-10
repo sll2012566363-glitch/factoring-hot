@@ -9,6 +9,8 @@
  * 两者在这里统一成 `sections: [{ id, name, articles }]`，调用方不用关心差异。
  */
 
+import { link } from '@/lib/agent-config';
+
 const PERIOD_SECTIONS: Array<{ key: string; name: string }> = [
   { key: 'section_frontier_interpretation', name: '前沿解读' },
   { key: 'section_industry_model', name: '业务与市场' },
@@ -48,7 +50,7 @@ export function shapeDaily(report: any, siteUrl: string) {
     topSources: report.top_sources || [],
     categoryDistribution: report.category_distribution || {},
     generatedAt: report.generated_at,
-    permalink: `${siteUrl}/report`,
+    permalink: link(siteUrl, '/report'),
     siteUrl,
   };
 }
@@ -71,7 +73,7 @@ export function shapeWeekly(report: any, siteUrl: string) {
     keyInsights: report.key_insights || [],
     trendAnalysis: report.trend_analysis || null,
     generatedAt: report.generated_at,
-    permalink: `${siteUrl}/report/weekly`,
+    permalink: link(siteUrl, '/report/weekly'),
     siteUrl,
   };
 }
@@ -92,7 +94,7 @@ export function shapeMonthly(report: any, siteUrl: string) {
     monthlyOverview: report.monthly_overview || null,
     expertOpinions: report.expert_opinions || [],
     generatedAt: report.generated_at,
-    permalink: `${siteUrl}/report/monthly`,
+    permalink: link(siteUrl, '/report/monthly'),
     siteUrl,
   };
 }

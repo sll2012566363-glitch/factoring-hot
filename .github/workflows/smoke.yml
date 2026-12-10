@@ -30,6 +30,29 @@ jobs:
             [ "$code" = "200" ] || FAIL=1
           done
 
+          echo "--- 对外地址必须自带 sharecode（否则爬虫和 Agent 全是 403 墙）---"
+          # 云托管网关对每个请求都要求 ?sharecode=，浏览器第一次带码访问后靠 30 天 cookie
+          # 免码，但爬虫/curl/Agent 不存 cookie —— 它们看到的每个不带码的地址都是 403。
+          # 所以 sitemap / robots / llms.txt 里写出去的地址必须自带码。
+          curl -s --max-time 40 "$PROD/sitemap.xml?sharecode=$SHARE" -o /tmp/smoke_sitemap.xml
+          locs=$(grep -oE '<loc>[^<]+</loc>' /tmp/smoke_sitemap.xml | wc -l | tr -d ' ')
+          bad=$(grep -oE '<loc>[^<]+</loc>' /tmp/smoke_sitemap.xml | grep -vc 'sharecode=' || true)
+          echo "sitemap 条目=$locs 缺码=$bad"
+          [ "$locs" -gt 0 ] || FAIL=1
+          [ "$bad" = "0" ] || FAIL=1
+
+          curl -s --max-time 40 "$PROD/robots.txt?sharecode=$SHARE" -o /tmp/smoke_robots.txt
+          sm=$(grep -E '^Sitemap:' /tmp/smoke_robots.txt | head -1)
+          echo "robots Sitemap 行=$sm"
+          echo "$sm" | grep -q 'sharecode=' || FAIL=1
+
+          curl -s --max-time 40 "$PROD/llms.txt?sharecode=$SHARE" -o /tmp/smoke_llms.txt
+          gated=$(grep -oE 'https://[^ )]+workbuddy\.host[^ )]*' /tmp/smoke_llms.txt | wc -l | tr -d ' ')
+          gatedbad=$(grep -oE 'https://[^ )]+workbuddy\.host[^ )]*' /tmp/smoke_llms.txt | grep -vc 'sharecode=' || true)
+          echo "llms.txt 主站地址=$gated 缺码=$gatedbad"
+          [ "$gated" -gt 0 ] || FAIL=1
+          [ "$gatedbad" = "0" ] || FAIL=1
+
           # 站点是"发布物"：任何页面都不该出现编辑部流程状态或未渲染的模板
           BANNED='待复核|待终审|待[ ]?AI[ ]?评估|\{\{data\.'
 
@@ -59,6 +82,9 @@ jobs:
           grep -qiE '页面不存在|404|not.?found' /tmp/pending.html 2>/dev/null && echo "pending 命中 404 文案（软 404）" || echo "pending 未见 404 文案（疑似真泄漏）"
           [ "$p" = "404" ] || FAIL=1
           [ "$s" = "200" ] || FAIL=1
+          # 2026-12-10 修：根级 loading.tsx 一开 Suspense 边界，notFound() 就落在响应头
+          # 之后，全站变成「200 + 页面不存在」的软 404。这条断言盯住别再退回去。
+          [ "$n" = "404" ] || FAIL=1
 
           echo "--- 公开接口只返回终审 ---"
           curl -s --max-time 30 "$BASE/api/public/items?mode=all&take=3" \

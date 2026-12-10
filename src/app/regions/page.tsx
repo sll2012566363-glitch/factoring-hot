@@ -43,6 +43,9 @@ async function getRegionData(): Promise<{ groups: RegionGroup[]; total: number; 
     .eq('pre_filtered', true)
     .eq('status', 'selected')
     .eq('is_selected', true)
+    // 与文章详情页一致：正文不可用的不收。少这一条，区域页就会出现
+    // 「点进去 404」的条目——详情页的判定口径才是唯一的对外口径。
+    .eq('content_quality', 'full')
     .order('pub_date', { ascending: false })
     .limit(LIMIT);
 

@@ -9,7 +9,7 @@ import {
   checkRateLimit,
   type RssItem,
 } from '@/lib/public-api-utils';
-import { CATEGORY_LABELS } from '@/lib/agent-config';
+import { CATEGORY_LABELS, link } from '@/lib/agent-config';
 import { isDue, isoWeekSunday, monthEnd, latestServableDate } from '@/lib/report-schedule';
 import { periodSections } from '@/lib/report-shape';
 import { hasFullContent } from '@/lib/content-quality';
@@ -93,8 +93,8 @@ export async function buildArticlesFeed(request: NextRequest, opts: {
 
   const xml = buildRssFeed({
     title: `${SITE_NAME} - ${opts.title}`,
-    link: `${origin}${opts.path.startsWith('/feed/all') ? '/all' : '/'}`,
-    selfLink: `${origin}${opts.path}`,
+    link: link(origin, opts.path.startsWith('/feed/all') ? '/all' : '/'),
+    selfLink: link(origin, opts.path),
     description: opts.description,
     items,
   });
@@ -121,7 +121,7 @@ export async function buildDailyFeed(request: NextRequest): Promise<Response> {
 
   const items: RssItem[] = (data || []).map((report: any) => ({
     title: `${report.report_date} 日报${report.report_title ? `：${report.report_title}` : ''}`,
-    link: `${origin}/report?date=${report.report_date}`,
+    link: link(origin, `/report?date=${report.report_date}`),
     descriptionHtml: dailyDescriptionHtml(report),
     pubDate: report.generated_at || `${report.report_date}T18:00:00+08:00`,
     guid: `daily-${report.report_date}`,
@@ -130,8 +130,8 @@ export async function buildDailyFeed(request: NextRequest): Promise<Response> {
 
   const xml = buildRssFeed({
     title: `${SITE_NAME} - 行业日报`,
-    link: `${origin}/report`,
-    selfLink: `${origin}/feed/daily.xml`,
+    link: link(origin, '/report'),
+    selfLink: link(origin, '/feed/daily.xml'),
     description: '供应链金融行业日报，每天 18:00（北京时间）一期',
     items,
   });
@@ -178,7 +178,7 @@ export async function buildWeeklyFeed(request: NextRequest): Promise<Response> {
       const isoWeek = `${report.year}-W${String(report.week_number).padStart(2, '0')}`;
       return {
         title: `${isoWeek} 周度复盘${report.report_title ? `：${report.report_title}` : ''}`,
-        link: `${origin}/report/weekly?year=${report.year}&week=${report.week_number}`,
+        link: link(origin, `/report/weekly?year=${report.year}&week=${report.week_number}`),
         descriptionHtml: reportDescriptionHtml(report),
         pubDate: report.generated_at || `${isoWeekSunday(report.year, report.week_number)}T18:00:00+08:00`,
         guid: `weekly-${isoWeek}`,
@@ -188,8 +188,8 @@ export async function buildWeeklyFeed(request: NextRequest): Promise<Response> {
 
   const xml = buildRssFeed({
     title: `${SITE_NAME} - 周度复盘`,
-    link: `${origin}/report/weekly`,
-    selfLink: `${origin}/feed/weekly.xml`,
+    link: link(origin, '/report/weekly'),
+    selfLink: link(origin, '/feed/weekly.xml'),
     description: '供应链金融行业周报，每周日 18:00（北京时间）一期',
     items,
   });
@@ -219,7 +219,7 @@ export async function buildMonthlyFeed(request: NextRequest): Promise<Response> 
       const key = `${report.year}-${String(report.month).padStart(2, '0')}`;
       return {
         title: `${key} 月度观察${report.report_title ? `：${report.report_title}` : ''}`,
-        link: `${origin}/report/monthly?year=${report.year}&month=${report.month}`,
+        link: link(origin, `/report/monthly?year=${report.year}&month=${report.month}`),
         descriptionHtml: reportDescriptionHtml(report),
         pubDate: report.generated_at || `${monthEnd(report.year, report.month)}T18:00:00+08:00`,
         guid: `monthly-${key}`,
@@ -229,8 +229,8 @@ export async function buildMonthlyFeed(request: NextRequest): Promise<Response> 
 
   const xml = buildRssFeed({
     title: `${SITE_NAME} - 月度观察`,
-    link: `${origin}/report/monthly`,
-    selfLink: `${origin}/feed/monthly.xml`,
+    link: link(origin, '/report/monthly'),
+    selfLink: link(origin, '/feed/monthly.xml'),
     description: '供应链金融行业月报，每月最后一天 18:00（北京时间）一期',
     items,
   });
