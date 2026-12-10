@@ -35,6 +35,10 @@ jobs:
           pb=$(wc -c < /tmp/pending.html 2>/dev/null | tr -d ' ')
           echo "pending=$p selected=$s"
           echo "pending 标题=$pt  字节=$pb"
+          # 对照：一个绝对不存在的 UUID。如果它也是 200，说明全站 not-found 都是软 404
+          # （范围问题）；如果它是 404 而 pending 是 200，则问题只出在"存在但未终审"这条路径。
+          n=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$BASE/article/00000000-0000-0000-0000-000000000000")
+          echo "不存在的UUID=$n"
           grep -qiE '页面不存在|404|not.?found' /tmp/pending.html 2>/dev/null && echo "pending 命中 404 文案（软 404）" || echo "pending 未见 404 文案（疑似真泄漏）"
           [ "$p" = "404" ] || FAIL=1
           [ "$s" = "200" ] || FAIL=1
