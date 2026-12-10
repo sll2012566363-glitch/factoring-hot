@@ -275,10 +275,112 @@ npx tsx src/scripts/cleanup.ts
 
 ## 十、部署
 
-- **Vercel 自动部署**：push 到 `main` 分支即触发
+### 10.1 真实拓扑（2026-12-10 核实）
+
+**主站和镜像是两回事，判断状态时必须认清目标是谁。**
+
+| 角色 | 域名 | 托管 | 说明 |
+|---|---|---|---|
+| **生产主站** | `factoring-hot-news.app.workbuddy.host` | WorkBuddy sites 沙箱 | 代码里 `src/lib/cloud-config.ts` 的 `endpoint`、`src/lib/agent-config.ts` 的 `NEXT_PUBLIC_SITE_URL` 默认值都指向它 |
+| 镜像 | `factoring-hot.vercel.app` | Vercel | push 到 `main` 自动部署；同一份代码（字节数一致），但**国内访问不稳**——`vercel.app` 域名被 DNS 污染 |
+
+两个最容易踩的坑：
+
+1. **别用镜像的绿灯证明主站活着。** 2026-12-10 主站早上开始 502，`smoke.yml` 却一直全绿——因为它的 `BASE=` 指向 vercel 镜像，从头到尾没碰过主站。现已补上主站可达性检查。
+2. **主站必须带 `?sharecode=TBE5HLSLE2`**，缺了会返回 **403「链接不完整」**。这是链接不完整，**不是站点故障**，不要当成故障去排查。
+
+### 10.2 主站掉线恢复流程
+
+#### 第一步：确认是不是真的掉了
+
+不要用本机 `curl` 直接下结论——这台机器配过 `HTTP_PROXY=127.0.0.1:65258`（代理可能已死，会伪造 502），
+且 `vercel.app` 域名被 DNS 污染。用下面这条，带 `--noproxy` 绕开代理：
+
+```bash
+curl -s --noproxy '*' -o /dev/null -w "HTTP %{http_code}  %{time_total}s\n" --max-time 30 \
+  "https://factoring-hot-news.app.workbuddy.host/?sharecode=TBE5HLSLE2"
+```
+
+| 结果 | 含义 | 处理 |
+|---|---|---|
+| `200` | 正常 | 无需动作 |
+| `403`（标题「链接不完整」） | 链接少了 sharecode，或者发布记录已失效 | 先补 sharecode 再测；仍 403 则走第二步 |
+| `502` | 网关连不上上游实例，沙箱进程没在跑 | 走第二步 |
+| `000` / 超时 | 本机网络问题（代理或 DNS） | 换 GitHub runner 验证：`gh workflow run smoke.yml` |
+
+权威判断方式（不受本机网络影响）：
+
+```bash
+gh workflow run smoke.yml          # 手动触发生产检查
+gh run list --workflow=smoke.yml --limit 1
+gh run view <run-id> --log | grep -E "主站|状态="   # 看「生产主站可达性」四项
+```
+
+#### 第二步：重新部署（约 2 分钟）
+
+主站是 WorkBuddy sites 沙箱托管的，**必须在 WorkBuddy 会话里调用 `workbuddy_sites_deploy` 工具**，
+外部定时器 / CI 碰不到这个 API。完整参数：
+
+```json
+{
+  "action": "deploy",
+  "directory": "/Users/null/Claude/factoring-hot",
+  "domainPrefix": "factoring-hot-news",
+  "appName": "供应链金融 HOT",
+  "language": "node",
+  "port": 3000,
+  "installCmd": "rm -rf .next && npm ci && npm run build",
+  "startCmd": "npx next start -p 3000 -H 0.0.0.0",
+  "userAskedToPublish": true
+}
+```
+
+返回 `verified: true` 即成功，`shareLink` 就是恢复后的地址。**链接和 sharecode 不会变**，
+云库数据、注册用户都不受影响（只覆盖静态产物和进程）。
+
+#### 第三步：验证
+
+```bash
+B="https://factoring-hot-news.app.workbuddy.host"
+for p in "/" "/all" "/topics" "/report" "/api/v1/version" "/feed.xml"; do
+  printf "%-18s → " "$p"
+  curl -s --noproxy '*' -o /dev/null -w "HTTP %{http_code}  %{size_download}B\n" --max-time 30 "$B$p?sharecode=TBE5HLSLE2"
+done
+```
+
+全部 `200` 才算恢复。正常体量参考：`/` ≈ 268 KB、`/topics` ≈ 96 KB、`/feed.xml` ≈ 47 KB。
+
+### 10.3 为什么不做自动保活
+
+考虑过用 GitHub Actions 定时 ping 主站防休眠，**不采用**，两个原因：
+
+1. GitHub 的 `schedule` 在这个仓库实测每天只兑现约 1 次、延迟可达 10 小时量级（见 `fast-fetch.yml` 顶部注释），做不了 15 分钟级心跳。
+2. 保活只能在实例活着时维持；实例真停了仍要靠 `workbuddy_sites_deploy` 拉起，而它需要 WorkBuddy 会话。等于给不可靠的东西再叠一层不可靠。
+
+### 10.4 长期方案（未落地）
+
+三条路的共同瓶颈是**备案域名**，不是平台选择：
+
+| 方案 | 稳定性 | 国内可访问 | 前置条件 |
+|---|---|---|---|
+| WorkBuddy 沙箱（当前） | 实例会被回收，已实际故障 | 好 | 无 |
+| Vercel | 稳定 | **差**（域名被污染） | 绑备案域名 |
+| EdgeOne Pages | 稳定 | 默认域名可能 401 | 绑备案域名 |
+
+**EdgeOne 迁移已尝试但失败**（2026-12-10）：`edgeone.json` 已配好（`nodeVersion 22.11.0`），
+但 `edgeone makers deploy` 在 `global` 和 `overseas` 两个区都稳定报
+`Failed to create workspace, please try again`，4 秒退出且未到 build 阶段。
+账号 `100048457866` 此前建过 `factor-risk-monthly` 等项目，故判断是账号/服务层状态问题
+（Pages 是否开通、配额、实名），需去 EdgeOne 控制台自查后再重试。
+
+### 10.5 其他部署细节
+
+- **Vercel 镜像**：push 到 `main` 即触发，同一份代码，可作内容对照与备份
 - **GitHub Actions**：
-  - `fetch.yml` — 每小时整点运行管道（超时35分钟）
+  - `fetch.yml` — 定时运行管道
+  - `fast-fetch.yml` — 实时管线，每 20 分钟叫醒，单轮最长 350 分钟；**自触发链依赖 `PIPELINE_PAT`，此 secret 目前不存在**，所以实际只能靠 schedule，每天 1~2 次
   - `daily-report.yml` — 每天 00:00 UTC 生成日报
+  - `smoke.yml` — 生产面检查（含主站可达性、软 404、feed、鉴权、RSS）
 - **两个 workflow 都需要 Node.js 22**（已配置）
 - **Vercel 环境变量**和 **GitHub Secrets** 需同步配置第六节列出的所有变量
 
